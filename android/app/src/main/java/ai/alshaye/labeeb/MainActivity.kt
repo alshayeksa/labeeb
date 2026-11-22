@@ -824,7 +824,7 @@ class MainActivity : AppCompatActivity() {
         for (site in store.bookmarks().take(7)) {
             val name = site.title.ifBlank { Urls.host(site.url) }
             val letter = TextView(this).apply {
-                text = name.trim().firstOrNull { it.isLetterOrDigit() }?.toString()?.uppercase() ?: "•"
+                text = Icons.initial(name)
                 textSize = 22f
                 typeface = Typeface.create(typeface, Typeface.BOLD)
                 gravity = Gravity.CENTER

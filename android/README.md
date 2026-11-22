@@ -14,7 +14,18 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is signed with the local debug key. There is no release signing configuration yet.
+The debug APK is signed with the local debug key.
+
+## Release for Google Play
+
+```sh
+cd android
+./gradlew bundleRelease   # app/build/outputs/bundle/release/app-release.aab
+```
+
+The bundle is signed with the upload key when `android/keystore.properties` exists (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). That file and the keystore are not in the repository; without them the release build is unsigned. Raise `versionCode` in `app/build.gradle.kts` for every upload.
+
+The store page lives in `fastlane/metadata/android/` (`ar` and `en-US`): title, short and full description, icon, feature graphic and phone screenshots, in the layout `fastlane supply` reads. The screenshots were taken by hand on a 1080×1920 emulator with sample home sites.
 
 ## What is in this version (0.1.0)
 

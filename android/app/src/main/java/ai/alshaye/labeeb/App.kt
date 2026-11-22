@@ -116,6 +116,13 @@ object Icons {
     private fun index(seed: String) = Math.floorMod(seed.hashCode(), palette.size)
     fun color(seed: String) = palette[index(seed)]
 
+    /** The letter that stands for [name]. The Arabic article is skipped, or every Arabic name would show an alef. */
+    fun initial(name: String): String {
+        val word = name.trim().dropWhile { !it.isLetterOrDigit() }
+        val bare = if (word.length > 3 && (word.startsWith("ال") || word.startsWith("أل"))) word.drop(2) else word
+        return bare.firstOrNull()?.toString()?.uppercase() ?: "•"
+    }
+
     /** A rounded-square icon carrying the first letter of [name]; used when a site has no icon of its own. */
     fun letter(c: Context, name: String, sizePx: Int, bg: Int? = null): Bitmap {
         val i = index(name)
@@ -131,7 +138,7 @@ object Icons {
         p.textSize = sizePx * 0.46f
         p.textAlign = Paint.Align.CENTER
         p.typeface = ResourcesCompat.getFont(c, R.font.tajawal_bold)
-        val ch = name.trim().firstOrNull { it.isLetterOrDigit() }?.toString()?.uppercase() ?: "•"
+        val ch = Icons.initial(name)
         val fm = p.fontMetrics
         canvas.drawText(ch, sizePx / 2f, sizePx / 2f - (fm.ascent + fm.descent) / 2f, p)
         return bmp

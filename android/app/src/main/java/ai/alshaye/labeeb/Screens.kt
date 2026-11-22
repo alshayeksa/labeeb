@@ -114,7 +114,7 @@ abstract class ListScreen : AppCompatActivity() {
     }
 
     protected fun letterTile(name: String): View = TextView(this).apply {
-        text = name.trim().firstOrNull { it.isLetterOrDigit() }?.toString()?.uppercase() ?: "•"
+        text = Icons.initial(name)
         textSize = 16f
         typeface = Typeface.create(typeface, Typeface.BOLD)
         gravity = Gravity.CENTER
@@ -646,6 +646,10 @@ class AboutActivity : ListScreen() {
         }.setPadding(dp(14), dp(9), dp(16), dp(9))
 
         g = group(16)
+        item(g, iconTile(R.drawable.ic_lock), getString(R.string.privacy_policy), chevron = true) {
+            val page = if (isArabic()) "https://labeeb.alshaye.ai/privacy/" else "https://labeeb.alshaye.ai/en/privacy/"
+            startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(page)))
+        }
         item(g, iconTile(R.drawable.ic_doc), getString(R.string.licenses), chevron = true) {
             Sheets.notice(this, getString(R.string.licenses), getString(R.string.licenses_text), icon = R.drawable.ic_doc, button = getString(R.string.close))
         }

@@ -517,17 +517,17 @@ fn ensure_native(app: &AppHandle, id: &str) -> Result<()> {
                 tauri::async_runtime::spawn(async move { if create_tab(&app, &target).is_ok() { changed(&app); } });
                 return false;
             }
-            if let Ok(mut d) = na.state::<AppState>().data.lock() {
-                if let Some(t) = d.tabs.iter_mut().find(|t| t.id == ni) {
-                    // On Windows the address follows the committed document (SourceChanged).
-                    #[cfg(not(windows))]
-                    { t.url = u.to_string(); }
-                    t.loading = true;
+            // On Windows the address follows the committed document (SourceChanged).
+            // WebKit asks here for every frame, including a page's about:blank iframes,
+            // so on macOS the address and loading state come from on_page_load, which
+            // reports only the top document.
+            #[cfg(windows)]
+            {
+                if let Ok(mut d) = na.state::<AppState>().data.lock() {
+                    if let Some(t) = d.tabs.iter_mut().find(|t| t.id == ni) { t.loading = true; }
                 }
+                changed(&na);
             }
-            changed(&na);
-            #[cfg(not(windows))]
-            save_session_later(&na);
             true
         })
         .on_new_window(move |url, _| {
@@ -557,19 +557,25 @@ fn ensure_native(app: &AppHandle, id: &str) -> Result<()> {
             #[cfg(windows)]
             let _ = (&la, &li, &payload);
             #[cfg(not(windows))]
-            if let Ok(mut d) = la.state::<AppState>().data.lock() {
-                let done = matches!(payload.event(), tauri::webview::PageLoadEvent::Finished);
-                let mut record = None;
-                if let Some(t) = d.tabs.iter_mut().find(|t| t.id == li) {
-                    t.url = payload.url().to_string();
-                    t.loading = !done;
-                    if done {
-                        record = Some((t.title.clone(), t.url.clone()));
+            {
+                if let Ok(mut d) = la.state::<AppState>().data.lock() {
+                    let done = matches!(payload.event(), tauri::webview::PageLoadEvent::Finished);
+                    let url = payload.url().to_string();
+                    let mut record = None;
+                    if let Some(t) = d.tabs.iter_mut().find(|t| t.id == li) {
+                        // about:blank is the shell's empty tab; a page never turns back into one.
+                        if !url.is_empty() && url != "about:blank" { t.url = url; }
+                        t.loading = !done;
+                        if done {
+                            record = Some((t.title.clone(), t.url.clone()));
+                        }
+                    }
+                    if let Some((title, url)) = record {
+                        let _ = d.store.visit(&title, &url);
                     }
                 }
-                if let Some((title, url)) = record {
-                    let _ = d.store.visit(&title, &url);
-                }
+                changed(&la);
+                save_session_later(&la);
             }
         })
         .on_download(move |_, event| {

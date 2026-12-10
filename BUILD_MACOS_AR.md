@@ -6,7 +6,7 @@
 
 - جهاز Mac للبناء المحلي، أو مشغّل macOS في GitHub Actions. بناء DMG يحتاج macOS؛ راجع [توثيق Tauri](https://v2.tauri.app/distribute/dmg/).
 - Node.js 22 مع npm، وRust stable عبر rustup، وأدوات Xcode. راجع [متطلبات Tauri](https://v2.tauri.app/start/prerequisites/).
-- نسخة كاملة من مصدر لبيب وموارد Viora المذكورة أدناه.
+- نسخة كاملة من مصدر لبيب.
 - الحد الأدنى المعلن لتشغيل التطبيق في `src-tauri/tauri.conf.json` هو macOS 12.0؛ يلزم التحقق منه على جهاز فعلي، وهو ليس تحديدًا لإصدار نظام جهاز البناء.
 
 نفّذ في Terminal على الماك، وثبّت الأدوات الناقصة قبل المتابعة:
@@ -23,37 +23,9 @@ cargo --version
 
 إذا كانت أدوات Xcode مثبتة، لا تحتاج إعادة تثبيتها. جميع الأوامر التالية من جذر مجلد لبيب، إلا عند التصريح بخلاف ذلك.
 
-## نقل المشروع وتجهيز Viora
+## نقل المشروع
 
 عند النقل من جهاز Windows، انسخ المصدر والإعدادات وملفات القفل. لا تنقل `node_modules` أو `src-tauri/target` أو `.build-venv`؛ تُنشأ تبعيات البناء على الماك. تأكد من نقل تعديلاتك المحلية والملفات الجديدة؛ نسخ المستودع من Git وحده لا ينقل الملفات غير الملتزم بها.
-
-تحتاج إعدادات `src-tauri/tauri.bundle.conf.json` إلى:
-
-```text
-viora-tauri/app/
-viora-tauri/shim/
-```
-
-المجلد `viora-tauri/app` مستثنى من Git. لديك طريقتان لتجهيزه:
-
-1. انسخ المجلدين من نسخة لبيب المحلية التي تحتوي على موارد Viora المجهّزة، مع ملفات الترخيص والمصدر المقابل للتوزيع.
-2. إذا لديك مشروع Viora بواجهة مبنية داخل `dist`، شغّل من جذر لبيب، بعد استبدال المسار بمسار مشروع Viora:
-
-```bash
-node viora-tauri/tools/prepare-app.mjs "/path/to/Viora"
-```
-
-هذا السكربت ينسخ الواجهة المبنية ويفك ضغط ملفاتها؛ لا يبني Viora من المصدر، ويستبدل مجلد `viora-tauri/app` الموجود. المسار المطلوب هو جذر Viora الذي يحتوي `dist` و`LICENSE`.
-
-تحقق من الموارد:
-
-```bash
-test -d viora-tauri/app
-test -f viora-tauri/app/LICENSE-AGPL-3.0.txt
-test -f viora-tauri/shim/ftElectron.js
-```
-
-إذا فشل أي أمر، أكمل تجهيز المورد قبل التحزيم. راجع [إشعارات الأطراف الخارجية](THIRD_PARTY_NOTICES.md). وجود الموارد في الحزمة لا يثبت عمل تكامل Viora على macOS.
 
 ## تثبيت التبعيات وفحص المصدر
 
@@ -124,12 +96,11 @@ open "src-tauri/target/$LABEEB_TARGET/release/bundle"
 قبل الاعتماد عليه:
 
 1. تأكد من وجود المصدر الكامل في المستودع؛ الموارد المحلية المستثناة من Git لن تظهر في مشغّل GitHub.
-2. ارفع `packaging/viora-app.tar.gz` و`packaging/viora-app.json` و`scripts/ci-viora.py` مع المصدر. سير العمل يستعيد موارد Viora من الأرشيف ويتحقق من SHA256 قبل البناء. الأرشيف يشمل الترخيص، ولا يحل محل توفير المصدر المقابل عند التوزيع.
-3. سير العمل يثبت Rust stable وهدف المعمارية، ويستخدم `macos-15` لـApple Silicon و`macos-15-intel` لـIntel.
-4. من صفحة المستودع افتح **Actions → Native build and verification → Run workflow**.
-5. بعد نجاح المهمة حمّل `labeeb-aarch64-apple-darwin-unsigned` أو `labeeb-x86_64-apple-darwin-unsigned` من Artifacts.
+2. سير العمل يثبت Rust stable وهدف المعمارية، ويستخدم `macos-15` لـApple Silicon و`macos-15-intel` لـIntel.
+3. من صفحة المستودع افتح **Actions → Native build and verification → Run workflow**.
+4. بعد نجاح المهمة حمّل `labeeb-aarch64-apple-darwin-unsigned` أو `labeeb-x86_64-apple-darwin-unsigned` من Artifacts.
 
-عند تحديث واجهة Viora، أعد إنشاء الأرشيف من الموارد المجهّزة بالأمر `python scripts/ci-viora.py pack` وارفع الأرشيف وملف البصمة معًا. لا يتطلب تشغيل CI وجود مشروع Viora الأصلي على المشغّل. المخرجات المرفوعة للماك هي ملفات DMG التي تحتوي التطبيق؛ نجاح التشغيل الفعلي يحتاج اختبارًا على الماك.
+المخرجات المرفوعة للماك هي ملفات DMG التي تحتوي التطبيق؛ نجاح التشغيل الفعلي يحتاج اختبارًا على الماك.
 
 ## التوقيع والتوزيع
 
@@ -163,7 +134,7 @@ xcrun stapler validate "src-tauri/target/$LABEEB_TARGET/release/bundle/macos/Lab
 | تحميل الفيديو | `src-tauri/src/video.rs` يرفض التشغيل خارج Windows |
 | البحث داخل الصفحة | مسار `tab_find` في `src-tauri/src/desktop.rs` يرجع أنه مدعوم على Windows حاليًا |
 | فتح ملف تنزيل أو مجلده من الواجهة | `download_open` و`download_reveal` يرجعان عدم الدعم خارج Windows |
-| Viora وحفظ كلمات مرور المواقع | يحتاجان تحققًا خاصًا على الماك؛ لا تفترض أن دمج Windows يعمل على WKWebView |
+| حفظ كلمات مرور المواقع | يحتاج تحققًا خاصًا على الماك؛ لا تفترض أن دمج Windows يعمل على WKWebView |
 
 احفظ تقرير الاختبار في `docs/verification/` باسم مثل `macos-0.1.50-aarch64.md`، يتضمن إصدار macOS والمعمارية وإصدارات الأدوات ومرجع المصدر والنتائج والأخطاء. احسب بصمة الحزمة النهائية، بعد التوقيع، باستبدال المسار التالي باسم DMG الفعلي:
 
@@ -175,7 +146,6 @@ shasum -a 256 "/path/to/Labeeb.dmg"
 
 | المشكلة | الإجراء |
 |---|---|
-| مورد Viora غير موجود | جهّز `app` و`shim` ثم أعد التحزيم |
 | أدوات Xcode غير موجودة | ثبّتها وتحقق باستخدام `xcode-select -p` |
 | هدف Rust غير مثبت | نفّذ `rustup target add "$LABEEB_TARGET"` |
 | خطأ Rust خاص بـmacOS أو WKWebView | احفظ أول خطأ وسياقه؛ يحتاج معالجة في المصدر ولا يُحل بتغيير اسم الحزمة |

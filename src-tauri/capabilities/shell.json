@@ -25,8 +25,6 @@
     "allow-download-open",
     "allow-download-delete",
     "allow-media-delete",
-    "allow-viora-open",
-    "allow-viora-choose",
     "allow-site-data-clear",
     "allow-video-start",
     "allow-video-direct",
@@ -55,6 +53,8 @@
     "allow-window-fullscreen-toggle",
     "allow-window-drag",
     "allow-window-close",
+    "allow-window-minimize",
+    "allow-window-controls-place",
     "allow-favicon",
     "allow-tab-move",
     "allow-ai-key-save",
@@ -62,6 +62,11 @@
     "allow-ai-ask",
     "allow-page-context",
     "allow-reader-export",
-    "allow-ai-cancel"
+    "allow-ai-cancel",
+    "allow-default-browser-set",
+    "allow-agent-set-enabled",
+    "allow-agent-skill-install",
+    "allow-browser-import-sources",
+    "allow-browser-import-run"
   ]
 }

@@ -73,7 +73,7 @@ export function useBrowser() {
       clearTimeout(timer);
       if (disposed || !isNative || document.visibilityState === "hidden") return;
       const state = snapshotRef.current;
-      const active = (state.video?.jobs.some(j => !["completed", "failed", "cancelled"].includes(j.status)) ?? false) || state.tabs.some(tab => tab.loading) || state.downloads.some(item => item.status === "running");
+      const active = (state.video?.jobs.some(j => !["completed", "failed", "cancelled"].includes(j.status)) ?? false) || state.tabs.some(tab => tab.loading || tab.agent) || state.downloads.some(item => item.status === "running");
       timer = setTimeout(() => { void refresh().finally(schedule); }, active ? 1200 : 10000);
     };
     const changed = () => {

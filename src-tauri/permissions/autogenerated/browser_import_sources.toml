@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-import-sources"
+description = "Enables the browser_import_sources command without any pre-configured scope."
+commands.allow = ["browser_import_sources"]
+
+[[permission]]
+identifier = "deny-browser-import-sources"
+description = "Denies the browser_import_sources command without any pre-configured scope."
+commands.deny = ["browser_import_sources"]

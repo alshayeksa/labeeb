@@ -1,4 +1,5 @@
-//! On-demand YouTube downloader. Remote pages cannot call this module.
+//! On-demand video downloader for YouTube, TikTok, Snapchat and the other sites the
+//! download engine knows. Remote pages cannot call this module.
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU32, Ordering}}, process::Stdio};
@@ -66,6 +67,31 @@ pub fn youtube_url(input: &str) -> Result<String> {
     Ok(format!("https://www.youtube.com/watch?v={id}"))
 }
 
+/// The address handed to the download engine: a YouTube video in its canonical form, or
+/// the HTTPS page of a video on any other site. Only a public host name is accepted, with
+/// no credentials or port, so nothing but an ordinary web address reaches the engine.
+pub fn video_page_url(input: &str) -> Result<String> {
+    if let Ok(url) = youtube_url(input) { return Ok(url); }
+    let value = input.trim();
+    if value.len() > 2048 { return Err("رابط طويل جدًا".into()); }
+    let mut u = url::Url::parse(value).map_err(|_| "رابط غير صالح")?;
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() || u.port().is_some() { return Err("رابط غير مسموح".into()); }
+    match u.host() {
+        Some(url::Host::Domain(name)) if name.contains('.') && !name.ends_with('.') && !name.ends_with(".local") && !name.ends_with(".localhost") && !name.ends_with(".internal") => {}
+        _ => return Err("رابط غير مسموح".into()),
+    }
+    u.set_fragment(None);
+    // A TikTok post of pictures has the same number under /video/, the form the download
+    // engine knows. The rest of the address only tracks where the link was copied from.
+    if u.host_str().is_some_and(|h| h == "tiktok.com" || h.ends_with(".tiktok.com")) {
+        if let Some((before, id)) = u.path().split_once("/photo/") {
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) { let path = format!("{before}/video/{id}"); u.set_path(&path); }
+        }
+        u.set_query(None);
+    }
+    Ok(u.into())
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
@@ -74,6 +100,9 @@ pub struct Job {
     pub folder: String, pub error: Option<String>, pub started_ms: u64,
     #[serde(skip)] cancel: Arc<AtomicBool>,
     #[serde(skip)] pid: Arc<AtomicU32>,
+    /// The person's session on the video's own site, as a cookie file's text, so that a
+    /// video they can watch signed in can also be downloaded. Never shown or saved.
+    #[serde(skip)] cookies: Option<Arc<str>>,
 }
 pub struct VideoManager {
     pub library: crate::media_library::MediaLibrary,
@@ -118,14 +147,14 @@ impl VideoManager {
             }
         }
     }
-    pub fn start(self: &Arc<Self>, url: &str, quality: &str, folder: Option<String>) -> Result<()> {
+    pub fn start(self: &Arc<Self>, url: &str, quality: &str, folder: Option<String>, cookies: Option<String>) -> Result<()> {
         if TOOLS.is_empty() { return Err("تحميل الفيديو متاح حاليًا على Windows وmacOS".into()); }
-        let url = youtube_url(url)?;
+        let url = video_page_url(url)?;
         if !["720", "1080", "audio"].contains(&quality) { return Err("جودة غير صالحة".into()); }
         let folder = folder.filter(|s| !s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| self.default_folder.clone());
         if !folder.is_absolute() { return Err("اختر مسار مجلد كامل".into()); }
         let job = Job { id:uuid::Uuid::new_v4().to_string(), title:url.clone(), url, quality:quality.into(),
-            status:"queued".into(), percent:0., speed:String::new(), eta:String::new(), folder:folder.to_string_lossy().into(), error:None, started_ms:std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0), cancel:Arc::new(AtomicBool::new(false)), pid:Arc::new(AtomicU32::new(0)) };
+            status:"queued".into(), percent:0., speed:String::new(), eta:String::new(), folder:folder.to_string_lossy().into(), error:None, cookies:cookies.map(Arc::from), started_ms:std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0), cancel:Arc::new(AtomicBool::new(false)), pid:Arc::new(AtomicU32::new(0)) };
         {
             let mut jobs = self.jobs.lock().unwrap();
             if jobs.iter().filter(|j| !terminal(&j.status)).count() >= 10 { return Err("قائمة الانتظار ممتلئة (10 فيديوهات)".into()); }
@@ -217,17 +246,25 @@ impl VideoManager {
     }
     async fn download(&self, job: &Job, temp: &Path, destination: &Path) -> Result<()> {
         let mut cmd = tokio::process::Command::new(self.tools.join(TOOLS[0].name));
-        cmd.args(["--encoding", "utf-8", "--ignore-config", "--no-playlist", "--no-color", "--newline", "--progress", "--no-overwrites", "--no-simulate", "--no-cache-dir",
+        cmd.args(["--encoding", "utf-8", "--ignore-config", "--no-playlist", "--playlist-items", "1", "--no-color", "--newline", "--progress", "--no-overwrites", "--no-simulate", "--no-cache-dir",
             "--match-filter", "!is_live", "--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2", "--concurrent-fragments", "1", "--progress-delta", "0.5",
             "--progress-template", "download:LABEEB|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
             "--print", "before_dl:LABEEB_TITLE|%(title)s", "--print", "post_process:LABEEB_PROCESSING|%(id)s", "--js-runtimes"])
             .arg(format!("{JS_RUNTIME}:{}", self.tools.join(TOOLS[1].name).display())).arg("--ffmpeg-location").arg(&self.tools);
-        if job.quality == "audio" { cmd.args(["-f", "bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "m4a"]); }
+        // Sites that publish one combined file have no separate audio; it is extracted from that file.
+        if job.quality == "audio" { cmd.args(["-f", "bestaudio[ext=m4a]/bestaudio/best", "-x", "--audio-format", "m4a"]); }
         else {
             // H.264 with AAC plays in every built-in player (QuickTime refuses AV1 and VP9);
             // other MP4 video is only a fallback when a site offers no H.264 at this size.
+            // The last choices cover sites with a single file per video, such as the upright
+            // clips of TikTok and Snapchat, whose height exceeds the limit meant for wide video.
             let q = &job.quality;
-            cmd.args(["-f", &format!("bv[height<={q}][vcodec^=avc1]+ba[ext=m4a]/bv[height<={q}][ext=mp4]+ba[ext=m4a]/b[height<={q}][ext=mp4]"), "--merge-output-format", "mp4"]);
+            cmd.args(["-f", &format!("bv[height<={q}][vcodec^=avc1]+ba[ext=m4a]/bv[height<={q}][ext=mp4]+ba[ext=m4a]/b[height<={q}][ext=mp4]/bv*[height<={q}]+ba/b[height<={q}]/b"), "--merge-output-format", "mp4", "--remux-video", "mp4"]);
+        }
+        if let Some(cookies) = &job.cookies {
+            // The file lives in this job's own folder and is removed with it.
+            let file = temp.join("session.txt");
+            if tokio::fs::write(&file, cookies.as_bytes()).await.is_ok() { cmd.arg("--cookies").arg(&file); }
         }
         cmd.arg("-o").arg(temp.join("video.%(ext)s")).arg("--").arg(&job.url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         #[cfg(windows)] cmd.creation_flags(0x08000000);
@@ -291,14 +328,16 @@ impl VideoManager {
             }
         }).await;
         if !status.success() {
-            let message = if failure.contains("Sign in") || failure.contains("bot") { "يطلب يوتيوب التحقق أو تسجيل الدخول؛ هذا الفيديو غير متاح للتحميل حاليًا" }
+            let message = if failure.contains("Unsupported URL") || failure.contains("No video formats found") || failure.contains("no video in this") { "لم يُعثر على فيديو قابل للتحميل في هذه الصفحة؛ افتح الفيديو في صفحته الخاصة ثم أعد المحاولة" }
+                else if failure.contains("Sign in") || failure.contains("bot") || failure.contains("login") || failure.contains("Log in") || failure.contains("cookies") { "يطلب الموقع تسجيل الدخول لعرض هذا المقطع؛ سجّل دخولك إلى الموقع داخل لبيب ثم أعد المحاولة" }
+                else if failure.contains("Private") || failure.contains("private") { "هذا الفيديو خاص وغير متاح للتحميل" }
+                else if failure.contains("format") && job.url.contains("tiktok.com/") { "هذا المنشور صور مع صوت وليس مقطع فيديو؛ اختر «صوت فقط» لتحميل صوته" }
                 else if failure.contains("format") { "الجودة المطلوبة غير متاحة لهذا الفيديو" }
                 else if failure.contains("space") { "مساحة القرص غير كافية" }
                 else { "تعذر تحميل الفيديو؛ تحقق من الاتصال وإتاحة الفيديو ثم أعد المحاولة" };
             return Err(message.into());
         }
-        let ext = if job.quality == "audio" { "m4a" } else { "mp4" };
-        let source = temp.join(format!("video.{ext}"));
+        let (source, ext) = produced_file(temp, if job.quality == "audio" { "m4a" } else { "mp4" }).await.ok_or("لم ينتج المحرك ملفًا؛ قد يكون بثًا مباشرًا أو فيديو غير متاح")?;
         let meta = tokio::fs::metadata(&source).await.map_err(|_| "لم ينتج المحرك ملفًا؛ قد يكون بثًا مباشرًا أو فيديو غير متاح")?;
         if meta.len() == 0 { return Err("ملف الفيديو فارغ".into()); }
         let title = self.jobs.lock().unwrap().iter().find(|j| j.id == job.id).map(|j| j.title.clone()).unwrap_or_default();
@@ -313,6 +352,20 @@ impl VideoManager {
         let _ = self.library.record(&target, Some(&title));
         Ok(())
     }
+}
+/// The finished file in a job's own folder: the expected container when it is there,
+/// otherwise whatever single media file the engine left (some sites cannot be remuxed).
+async fn produced_file(folder: &Path, preferred: &str) -> Option<(PathBuf, String)> {
+    let expected = folder.join(format!("video.{preferred}"));
+    if tokio::fs::metadata(&expected).await.is_ok_and(|m| m.is_file()) { return Some((expected, preferred.into())); }
+    let mut entries = tokio::fs::read_dir(folder).await.ok()?;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let Some(ext) = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase) else { continue };
+        let media = ["mp4", "m4a", "webm", "mkv", "mov", "m4v", "mp3", "opus", "ogg", "aac", "flv"].contains(&ext.as_str());
+        if media && path.file_stem().is_some_and(|stem| stem == "video") && entry.metadata().await.is_ok_and(|m| m.is_file()) { return Some((path, ext)); }
+    }
+    None
 }
 async fn cancelled(job: &Job) { while !job.cancel.load(Ordering::Relaxed) { tokio::time::sleep(std::time::Duration::from_millis(200)).await; } }
 pub fn terminal(s: &str) -> bool { matches!(s, "completed" | "failed" | "cancelled") }
@@ -409,7 +462,7 @@ async fn kill_tree(child: &mut tokio::process::Child) {
             id: "progress-test".into(), title: String::new(), url: String::new(),
             quality: "720".into(), status: "downloading".into(), percent: 0.,
             speed: String::new(), eta: String::new(), folder: String::new(),
-            error: None, started_ms: 0, cancel: Arc::new(AtomicBool::new(false)),
+            error: None, started_ms: 0, cookies: None, cancel: Arc::new(AtomicBool::new(false)),
             pid: Arc::new(AtomicU32::new(0)),
         };
         apply_line(&mut job, "LABEEB| 42.5%|2MiB/s|00:12");
@@ -424,6 +477,28 @@ async fn kill_tree(child: &mut tokio::process::Child) {
     #[test] fn rejects_untrusted_hosts_and_arguments() {
         for u in ["https://youtube.com.evil.test/watch?v=BaW_jenozKc", "https://user@youtube.com/watch?v=BaW_jenozKc", "file:///a", "https://youtu.be/--exec", "https://youtube.com/playlist?list=abc", "https://youtu.be/BaW_jenozKc/extra"] { assert!(youtube_url(u).is_err(), "{u}"); }
         assert_eq!(safe_title("../a:b*"), "_a_b_");
+    }
+    #[test] fn accepts_video_pages_of_other_sites_and_rejects_everything_else() {
+        assert_eq!(video_page_url("https://youtu.be/BaW_jenozKc?t=3").unwrap(), "https://www.youtube.com/watch?v=BaW_jenozKc");
+        for u in ["https://www.tiktok.com/@user/video/7412345678901234567", "https://www.snapchat.com/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZ", "https://www.instagram.com/reel/Cabc123/", "https://x.com/user/status/123"] {
+            assert_eq!(video_page_url(u).unwrap(), u);
+        }
+        assert_eq!(video_page_url("https://vimeo.com/123#t=4").unwrap(), "https://vimeo.com/123");
+        for u in ["http://www.tiktok.com/@u/video/1", "https://user:pw@example.com/v", "https://example.com:8443/v", "https://127.0.0.1/v", "https://[::1]/v", "https://localhost/v", "https://router.local/v", "file:///C:/v.mp4", "--exec=calc", "javascript:alert(1)", "https://intranet/v"] {
+            assert!(video_page_url(u).is_err(), "{u}");
+        }
+        assert!(video_page_url(&format!("https://example.com/{}", "a".repeat(2100))).is_err());
+    }
+    #[tokio::test] async fn finds_the_file_the_engine_produced() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(produced_file(dir.path(), "mp4").await.is_none());
+        tokio::fs::write(dir.path().join("video.webm.part"), "x").await.unwrap();
+        tokio::fs::write(dir.path().join("other.mp4"), "x").await.unwrap();
+        assert!(produced_file(dir.path(), "mp4").await.is_none());
+        tokio::fs::write(dir.path().join("video.webm"), "x").await.unwrap();
+        assert_eq!(produced_file(dir.path(), "mp4").await.unwrap().1, "webm");
+        tokio::fs::write(dir.path().join("video.mp4"), "x").await.unwrap();
+        assert_eq!(produced_file(dir.path(), "mp4").await.unwrap().1, "mp4");
     }
     #[tokio::test] async fn rejects_changed_engine() {
         let dir = tempfile::tempdir().unwrap(); let file = dir.path().join("engine");
@@ -456,7 +531,7 @@ async fn kill_tree(child: &mut tokio::process::Child) {
         let dir = tempfile::tempdir().unwrap();
         let manager = VideoManager::new(dir.path().join("tools"), dir.path().join("videos"));
         let _gate = manager.gate.acquire().await.unwrap();
-        manager.start("https://youtu.be/BaW_jenozKc", "720", None).unwrap();
+        manager.start("https://youtu.be/BaW_jenozKc", "720", None, None).unwrap();
         let id = manager.jobs.lock().unwrap()[0].id.clone();
         manager.cancel(&id).unwrap();
         assert_eq!(manager.snapshot()["jobs"][0]["status"], "cancelled");
@@ -466,14 +541,14 @@ async fn kill_tree(child: &mut tokio::process::Child) {
         assert!(manager.snapshot()["jobs"].as_array().unwrap().is_empty());
         assert!(!dir.path().join("tools").exists());
     }
-    #[tokio::test] #[ignore = "Requires network and verified Viora tools via LABEEB_VIDEO_TEST_TOOLS"]
+    #[tokio::test] #[ignore = "Requires network and verified download tools via LABEEB_VIDEO_TEST_TOOLS"]
     async fn real_youtube_download() {
         let source = PathBuf::from(std::env::var("LABEEB_VIDEO_TEST_TOOLS").expect("tool directory"));
         let dir = tempfile::tempdir().unwrap();
         let mut manager = VideoManager::new(dir.path().join("tools"), dir.path().join("videos"));
         Arc::get_mut(&mut manager).unwrap().tools = source;
         let quality = std::env::var("LABEEB_VIDEO_TEST_QUALITY").unwrap_or("720".into());
-        manager.start("https://www.youtube.com/watch?v=jNQXAC9IVRw", &quality, None).unwrap();
+        manager.start("https://www.youtube.com/watch?v=jNQXAC9IVRw", &quality, None, None).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(600), async {
             loop { let snapshot = manager.snapshot(); let status = snapshot["jobs"][0]["status"].as_str().unwrap();
                 if terminal(status) { assert_eq!(status, "completed", "{snapshot}"); break; }

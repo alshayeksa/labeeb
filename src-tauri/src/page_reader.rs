@@ -14,8 +14,7 @@ pub fn validate_targets(targets: &[Target]) -> Result<(), String> {
         let url = url::Url::parse(&t.url).map_err(|_| "READER_SCOPE")?;
         if t.id == "main" || t.id.is_empty() || !ids.insert(&t.id) || t.url.len() > 8192
             || !matches!(url.scheme(), "https" | "http") || url.host_str().is_none()
-            || !url.username().is_empty() || url.password().is_some()
-            || crate::viora_host::is_mount_url(&t.url) { return Err("READER_SCOPE".into()); }
+            || !url.username().is_empty() || url.password().is_some() { return Err("READER_SCOPE".into()); }
     }
     Ok(())
 }

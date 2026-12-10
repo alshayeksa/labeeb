@@ -1,6 +1,6 @@
 # Optional video tools
 
-Labeeb launches these upstream tools as separate processes only for requested downloads. No Viora/FreeTube application code is copied into Labeeb.
+Labeeb launches these upstream tools as separate processes only for requested downloads.
 
 - yt-dlp 2026.08.19: https://github.com/yt-dlp/yt-dlp/tree/2026.08.19
 - Node.js 24.22.2: https://github.com/nodejs/node/tree/v24.22.2

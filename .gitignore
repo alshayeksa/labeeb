@@ -36,3 +36,10 @@ viora-tauri/tools/out/
 *.dmg
 labeeb-wbsite/downloads/
 ios/fastlane/screenshots/
+
+# Promo films: renders and their versions are rebuilt from promo/labeeb (see promo/labeeb/DIRECTION.md), not committed
+promo/labeeb/out/
+promo/**/*.mp4
+# its piano samples (raea make sounds get vcsl/grand-piano-steinway-b) and the mix sound.py writes
+promo/labeeb/labeeb-ad/media/sounds/
+promo/labeeb/labeeb-ad/media/sound.wav

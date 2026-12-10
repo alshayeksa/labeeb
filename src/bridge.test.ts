@@ -14,13 +14,10 @@ describe("search engine choice", () => {
     localStorage.clear();
   });
 });
-describe("Viora addresses", () => {
-  it("shows a short form and turns it back into the served address", () => {
-    expect(displayAddress("https://www.youtube.com/__viora/index.html#/watch/BaW_jenozKc")).toBe("viora:/watch/BaW_jenozKc");
-    expect(displayAddress("https://www.youtube.com/__viora/index.html")).toBe("viora:/");
+describe("displayed address", () => {
+  it("shows the page address as it is and rejects the removed viora: form", () => {
     expect(displayAddress("https://www.youtube.com/watch?v=BaW_jenozKc")).toBe("https://www.youtube.com/watch?v=BaW_jenozKc");
-    expect(normalizeAddress("viora:/watch/BaW_jenozKc")).toBe("https://www.youtube.com/__viora/index.html#/watch/BaW_jenozKc");
-    expect(normalizeAddress("viora:")).toBe("https://www.youtube.com/__viora/index.html");
+    expect(() => normalizeAddress("viora:/watch/BaW_jenozKc")).toThrow();
   });
 });
 describe("address boundary", () => {

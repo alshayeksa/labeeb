@@ -31,7 +31,6 @@ exe = portable / 'labeeb-browser.exe'
 hashes = json.loads((artifacts / f'SHA256-{version}.json').read_text(encoding='utf-8'))
 expected = next(value for key, value in hashes.items() if key.replace('\\', '/').endswith(f'Labeeb-{version}-Windows-x64-portable/labeeb-browser.exe'))
 assert hashlib.sha256(exe.read_bytes()).hexdigest() == expected, 'Portable executable hash mismatch'
-assert (portable / 'viora/app/index.html').is_file(), 'Viora resources are required'
 
 tool = args.makeappx
 if tool is None:
@@ -48,9 +47,10 @@ with tempfile.TemporaryDirectory(prefix='msix-stage-', dir=artifacts) as tempora
     stage = Path(temporary).resolve()
     assert stage.is_relative_to(artifacts.resolve())
     shutil.copy2(exe, stage / exe.name)
+    shutil.copy2(exe.with_name('labeeb-agent.exe'), stage / 'labeeb-agent.exe')
     for name in ['LICENSE', 'THIRD_PARTY_NOTICES.md']:
         shutil.copy2(portable / name, stage / name)
-    for name in ['licenses', 'viora']:
+    for name in ['licenses']:
         shutil.copytree(portable / name, stage / name)
     assets = stage / 'Assets'
     assets.mkdir()
@@ -62,8 +62,10 @@ with tempfile.TemporaryDirectory(prefix='msix-stage-', dir=artifacts) as tempora
     manifest = f'''<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="{namespace}"
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+ xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
- IgnorableNamespaces="uap rescap">
+ IgnorableNamespaces="uap uap3 desktop rescap">
  <Identity Name={quoteattr(identity['name'])} Publisher={quoteattr(identity['publisher'])}
   Version="{package_version}" ProcessorArchitecture="x64" />
  <Properties>
@@ -78,6 +80,15 @@ with tempfile.TemporaryDirectory(prefix='msix-stage-', dir=artifacts) as tempora
   <Application Id="Labeeb" Executable="labeeb-browser.exe" EntryPoint="Windows.FullTrustApplication">
    <uap:VisualElements DisplayName="Labeeb" Description="Arabic-first browser with an AI assistant"
     Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" BackgroundColor="transparent"/>
+   <Extensions>
+    <!-- Lets the person choose Labeeb as the default browser in Windows Settings. -->
+    <uap:Extension Category="windows.protocol"><uap:Protocol Name="http"><uap:DisplayName>Labeeb</uap:DisplayName></uap:Protocol></uap:Extension>
+    <uap:Extension Category="windows.protocol"><uap:Protocol Name="https"><uap:DisplayName>Labeeb</uap:DisplayName></uap:Protocol></uap:Extension>
+    <!-- The command an AI agent runs to drive the browser: labeeb-agent tabs, open, ... -->
+    <uap3:Extension Category="windows.appExecutionAlias" Executable="labeeb-agent.exe" EntryPoint="Windows.FullTrustApplication">
+     <uap3:AppExecutionAlias><desktop:ExecutionAlias Alias="labeeb-agent.exe"/></uap3:AppExecutionAlias>
+    </uap3:Extension>
+   </Extensions>
   </Application>
  </Applications>
  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
@@ -97,7 +108,6 @@ with tempfile.TemporaryDirectory(prefix='msix-stage-', dir=artifacts) as tempora
         actual = parsed.find(f'{{{namespace}}}Identity')
         assert actual.attrib == {'Name': identity['name'], 'Publisher': identity['publisher'], 'Version': package_version, 'ProcessorArchitecture': 'x64'}
         assert parsed.find(f'{{{namespace}}}Properties/{{{namespace}}}PublisherDisplayName').text == identity['publisherDisplayName']
-        assert 'viora/app/index.html' in package.namelist()
         (artifacts / f'Labeeb-{version}-AppxManifest.xml').write_bytes(package.read('AppxManifest.xml'))
         file_count = len(package.namelist())
 report = {

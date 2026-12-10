@@ -15,7 +15,6 @@ Daily browsing uses the platform webview. Current version: **0.1.17**.
 - Native browser downloads and direct media downloads are separate paths. Windows browser downloads support session cookies, redirects and blob URLs; the direct media URL downloader restricts requests to public HTTPS without redirects or inherited cookies.
 - Parallel downloading depends on server range support and eligibility checks. Incomplete downloads do not persistently resume after restarting the application.
 - Media downloads depend on site support and the verified media tools. Protected streams and arbitrary playlists are not supported.
-- Viora has a separate profile and bundled interface. Do not infer complete live-video compatibility.
 - The AI assistant answers submitted text. Page contents are not attached automatically.
 - No extension ecosystem, Chrome profile import, password manager, universal DRM or video-conferencing compatibility claim.
 - SQLite/native browser data are not claimed encrypted at rest. Clearing history does not clear cookies or downloads.

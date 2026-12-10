@@ -32,8 +32,7 @@ Native Rust tests require platform tooling. Benchmark rerun prerequisites and co
 6. Assistant requests, key save/delete, panel close/reopen, preserved draft and expanded page bounds.
 7. Native file downloads, authenticated/redirect/blob cases, range/no-range fallback, cancellation, retry and safe destinations.
 8. Media tools, video/audio download queue, library persistence, thumbnails, playback and folder opening.
-9. Viora opening, separate profile and packaged resource availability.
-10. Clean-machine installation, upgrade, uninstall, exit/crash cleanup and portable launch.
+9. Clean-machine installation, upgrade, uninstall, exit/crash cleanup and portable launch.
 
 ## Security and release gates
 

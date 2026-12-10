@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-controls-place"
+description = "Enables the window_controls_place command without any pre-configured scope."
+commands.allow = ["window_controls_place"]
+
+[[permission]]
+identifier = "deny-window-controls-place"
+description = "Denies the window_controls_place command without any pre-configured scope."
+commands.deny = ["window_controls_place"]

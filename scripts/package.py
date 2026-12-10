@@ -19,16 +19,11 @@ dest = artifacts / name
 dest.mkdir(parents=True, exist_ok=True)
 release = root / "src-tauri/target/x86_64-pc-windows-msvc/release"
 shutil.copy2(release / "labeeb-browser.exe", dest / "labeeb-browser.exe")
+# The console command AI agents run to drive the browser; it must sit beside the browser.
+shutil.copy2(release / "labeeb-agent.exe", dest / "labeeb-agent.exe")
 for filename in ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRY_WINDOWS_AR.md"]:
     shutil.copy2(root / filename, dest / filename)
 shutil.copytree(root / "licenses", dest / "licenses", dirs_exist_ok=True)
-# Viora's interface is a separate AGPL program shipped beside Labeeb; Labeeb finds it in `viora/`.
-viora = root / "viora-tauri"
-if (viora / "app" / "index.html").exists():
-    shutil.copytree(viora / "app", dest / "viora" / "app", dirs_exist_ok=True)
-    shutil.copytree(viora / "shim", dest / "viora" / "shim", dirs_exist_ok=True)
-else:
-    print("note: viora-tauri/app not prepared; packaging without the built-in Viora")
 # The verification record is written after testing a release; a build made before
 # that record exists is still packaged, without it.
 verification = root / f"docs/verification/windows-{version}.md"
@@ -46,7 +41,7 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(file, file.relative_to(artifacts))
 with zipfile.ZipFile(archive) as z:
     assert z.testzip() is None
-    for exe in ["labeeb-browser.exe"]:
+    for exe in ["labeeb-browser.exe", "labeeb-agent.exe"]:
         assert z.read(f"{name}/{exe}") == (dest / exe).read_bytes()
 hashes = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
           for p in [installer, archive, dest / "labeeb-browser.exe"]}

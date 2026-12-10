@@ -40,7 +40,7 @@ The store page lives in `fastlane/metadata/android/` (`ar` and `en-US`): title, 
 
 ## Not ported from desktop
 
-Video and audio download, the media library, multi-connection downloads, custom AI endpoints and Viora.
+Video and audio download, the media library, multi-connection downloads, and custom AI endpoints.
 
 ## Layout
 

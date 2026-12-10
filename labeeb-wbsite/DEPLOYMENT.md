@@ -6,7 +6,7 @@
 - Project: labeeb
 - Production branch: main
 - Public URL: https://labeeb-4ry.pages.dev
-- Deployment: b45a00cd (2026-11-21, privacy policy pages)
+- Deployment: e3fd4fe8 (2026-12-06, iPhone App Store link (Saudi store, Arabic), Android coming soon)
 - Custom domain: https://labeeb.alshaye.ai (live)
 
 macOS installers are served from `/downloads/`. Copy the signed, notarized DMGs

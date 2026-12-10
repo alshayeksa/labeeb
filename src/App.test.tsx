@@ -131,7 +131,7 @@ describe("desktop shell", () => {
     fireEvent.mouseDown(screen.getByRole("banner"), {button:0, detail:2});
     expect(mocks.command).toHaveBeenCalledWith("window_drag", {zoom:true});
     mocks.command.mockClear();
-    fireEvent.mouseDown(screen.getByRole("button", {name:"English"}), {button:0});
+    fireEvent.mouseDown(screen.getByRole("button", {name:"علامة تبويب جديدة"}), {button:0});
     expect(mocks.command).not.toHaveBeenCalledWith("window_drag", expect.anything());
   });
 
@@ -198,6 +198,7 @@ describe("desktop shell", () => {
   it("switches appearance from the toolbar and retains the choice after remount", async () => {
     localStorage.setItem("labeeb.theme", "dark");
     const first = render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "أدوات إضافية" }));
     await userEvent.click(screen.getByRole("button", { name: "تفعيل الوضع النهاري" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(localStorage.getItem("labeeb.theme")).toBe("light");
@@ -209,27 +210,121 @@ describe("desktop shell", () => {
     await userEvent.click(screen.getByRole("button", { name: "ليلي" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
-  it("persists sidebar size and exposes About below Settings without extra menus", async () => {
-    localStorage.setItem("labeeb.sidebar-mode", "hidden");
-    const view = render(<App />);
-    expect(screen.getByRole("navigation")).toHaveClass("compact");
-    await userEvent.click(screen.getByRole("button", {name:"توسيع القائمة"}));
-    view.unmount();
+  it("keeps the former side menu in the toolbar and leaves the whole width to the page", async () => {
     render(<App />);
     const nav = screen.getByRole("navigation");
-    expect(nav).toHaveClass("expanded");
-    const buttons = within(nav).getAllByRole("button");
-    expect(buttons.slice(-2).map(b => b.getAttribute("aria-label"))).toEqual(["الإعدادات", "عن لبيب"]);
-    expect(within(nav).queryByRole("button", {name:/إخفاء|المزيد|التشخيص/})).not.toBeInTheDocument();
-    expect(within(nav).getByRole("button", {name:"Viora - يوتيوب بدون إعلانات"})).toBeInTheDocument();
+    expect(nav.closest(".toolbar")).not.toBeNull();
+    expect(within(nav).getAllByRole("button").map(b => b.getAttribute("aria-label"))).toEqual(["المفضلة", "السجل", "التنزيلات", "الإعدادات", "عن لبيب"]);
+    expect(document.querySelector(".rail, .statusbar")).toBeNull();
+    expect(screen.queryByRole("button", {name:/Viora|توسيع القائمة/})).not.toBeInTheDocument();
+    expect(Array.from(screen.getByRole("main").parentElement!.children).map(child => child.tagName)).toEqual(["MAIN"]);
     await userEvent.click(screen.getByRole("button", {name:"عن لبيب"}));
     expect(screen.getByRole("heading", {name:"شايع الشايع"})).toBeInTheDocument();
+    expect(screen.getByRole("button", {name:"عن لبيب"})).toHaveAttribute("aria-current", "page");
     await userEvent.click(screen.getByRole("button", {name:"الإعدادات"}));
     expect(within(screen.getByRole("main")).queryByRole("button", {name:"عن لبيب"})).not.toBeInTheDocument();
+    // Pressing the open page's button again returns to the website.
+    await userEvent.click(screen.getByRole("button", {name:"الإعدادات"}));
+    expect(screen.getByRole("button", {name:"الإعدادات"})).not.toHaveAttribute("aria-current");
+    expect(document.querySelector("#browser-content")).not.toBeNull();
   });
-  it("switches languages next to the logo and removes the closed assistant column", async () => {
+  it("opens the extra tools in a strip under the toolbar and closes it with Escape", async () => {
+    mocks.native.mockReturnValue(true);
+    state.tabs = [{ id: "tab-1", title: "Page", url: "https://example.com" }];
+    state.activeTabId = "tab-1";
     render(<App />);
-    const language = within(screen.getByRole("banner")).getByRole("group", {name:"لغة الواجهة"});
+    await screen.findByRole("tab", { name: "Page" });
+    expect(screen.queryByRole("toolbar", {name:"أدوات إضافية"})).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", {name:"أدوات إضافية"}));
+    const tools = screen.getByRole("toolbar", {name:"أدوات إضافية"});
+    await userEvent.click(within(tools).getByRole("button", {name:"تكبير (Ctrl+)"}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("tab_zoom", { id: "tab-1", scale: 1.1 }));
+    fireEvent.keyDown(document, {key:"Escape"});
+    expect(screen.queryByRole("toolbar", {name:"أدوات إضافية"})).not.toBeInTheDocument();
+  });
+  it("offers a video download on video sites such as TikTok and Snapchat, not on other pages", async () => {
+    mocks.native.mockReturnValue(true);
+    state.tabs = [{ id: "tab-1", title: "Clip", url: "https://www.tiktok.com/@user/video/7412345678901234567" }, { id: "tab-2", title: "Docs", url: "https://example.com/docs" }];
+    state.activeTabId = "tab-1";
+    mocks.command.mockImplementation(async (name: string, args?: { id: string }) => {
+      if (name === "tab_select") state = { ...state, activeTabId: args!.id };
+      return name === "app_snapshot" ? state : undefined;
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", {name:"تحميل الفيديو"}));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("www.tiktok.com")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", {name:"720p"}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("video_start", {url:"https://www.tiktok.com/@user/video/7412345678901234567", quality:"720", folder:null}));
+    await userEvent.click(screen.getByRole("tab", { name: "Docs" }));
+    await waitFor(() => expect(screen.queryByRole("button", {name:"تحميل الفيديو"})).not.toBeInTheDocument());
+  });
+  it("marks a tab an agent is driving and stops agent control from the toolbar", async () => {
+    mocks.native.mockReturnValue(true);
+    state.tabs = [{ id: "tab-1", title: "Page", url: "https://example.com", agent: true }];
+    state.activeTabId = "tab-1";
+    render(<App />);
+    expect(await screen.findByLabelText("يتحكم به وكيل ذكي")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", {name:/وكيل يتصفح/}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("agent_set_enabled", {enabled:false}));
+  });
+  it("leads the start page with the agent skill and the import, and imports from the chosen browser", async () => {
+    mocks.native.mockReturnValue(true);
+    state.settings.agent = {enabled:false, command:"labeeb-agent"};
+    mocks.command.mockImplementation(async (name: string) => {
+      if (name === "browser_import_sources") return [
+        {id:"chrome:Default", browser:"chrome", profile:"Me", bookmarks:true, history:true},
+        {id:"edge:Default", browser:"edge", profile:"Work", bookmarks:true, history:false},
+      ];
+      if (name === "browser_import_run") return [12, 340];
+      return name === "app_snapshot" ? structuredClone(state) : undefined;
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", {name:"مهارة تربط لبيب بنماذج الذكاء الاصطناعي"})).toBeInTheDocument();
+    expect(screen.getByRole("heading", {name:"استيراد بياناتك من Chrome و Edge"})).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", {name:"استيراد بياناتي"}));
+    expect(await screen.findByRole("heading", {name:"استيراد من Chrome و Edge"})).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", {name:/Microsoft Edge/}));
+    expect(screen.getByRole("checkbox", {name:/سجل التصفح/})).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", {name:"استيراد الآن"}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("browser_import_run", {source:"edge:Default", bookmarks:true, history:false}));
+    expect(await screen.findByText("استُورد من Microsoft Edge: 12 في المفضلة و340 في السجل.")).toBeInTheDocument();
+    cleanup();
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", {name:"إعداد المهارة"}));
+    expect(await screen.findByRole("switch", {name:"السماح للوكلاء الأذكياء بالتحكم في لبيب"})).toBeInTheDocument();
+  });
+  it("offers default-browser and agent settings only where the native side reports them", async () => {
+    mocks.native.mockReturnValue(true);
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", {name:"الإعدادات"}));
+    expect(screen.queryByRole("heading", {name:"المتصفح الافتراضي"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", {name:"السماح للوكلاء الأذكياء بالتحكم في لبيب"})).not.toBeInTheDocument();
+    cleanup();
+    state.settings.defaultBrowser = {supported:true, registered:false, isDefault:false};
+    state.settings.agent = {enabled:false, command:'"C:\\Labeeb\\labeeb-browser.exe" agent'};
+    mocks.command.mockImplementation(async (name: string, args?: {enabled?: boolean}) => {
+      if (name === "agent_set_enabled") state.settings.agent = {...state.settings.agent!, enabled: !!args?.enabled};
+      if (name === "agent_skill_install") return "C:\\Users\\me\\.claude\\skills\\labeeb-browser\\SKILL.md";
+      return name === "app_snapshot" ? structuredClone(state) : undefined;
+    });
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", {name:"الإعدادات"}));
+    await userEvent.click(await screen.findByRole("button", {name:"اجعل لبيب المتصفح الافتراضي"}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("default_browser_set", undefined));
+    const toggle = screen.getByRole("switch", {name:"السماح للوكلاء الأذكياء بالتحكم في لبيب"});
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    expect(mocks.command).toHaveBeenCalledWith("agent_set_enabled", {enabled:true});
+    await userEvent.click(screen.getByRole("button", {name:"تثبيت المهارة في Claude"}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("agent_skill_install", {target:"claude"}));
+    expect(await screen.findByText(/حُفظت مهارة التصفح في/)).toBeInTheDocument();
+  });
+  it("switches languages from the tools strip and removes the closed assistant column", async () => {
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", {name:"أدوات إضافية"}));
+    const language = screen.getByRole("group", {name:"لغة الواجهة"});
     await userEvent.click(within(language).getByRole("button", {name:"English"}));
     expect(document.documentElement.dir).toBe("ltr");
     await userEvent.click(within(language).getByRole("button", {name:"عربي"}));
@@ -351,6 +446,7 @@ describe("desktop shell", () => {
   });
   it("switches to English and LTR without frontend storage", async () => {
     render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "أدوات إضافية" }));
     await userEvent.click(screen.getByRole("button", { name: "English" }));
     expect(document.documentElement.dir).toBe("ltr");
     expect(screen.getByText("A calmer way to browse.")).toBeInTheDocument();
@@ -531,6 +627,7 @@ it('moves native page bounds when language flips with the assistant open', async
     render(<App/>);
     await screen.findByRole('tab',{name:'Layout page'});
     await userEvent.click(screen.getByRole('button',{name:'المساعد الذكي'}));
+    await userEvent.click(screen.getByRole('button',{name:'أدوات إضافية'}));
     const panel = document.querySelector('#assistant-panel');
     expect(panel).not.toBeNull();
     for (const [language, x] of [['English',72],['عربي',380]] as const) {

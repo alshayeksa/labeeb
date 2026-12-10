@@ -12,10 +12,11 @@ Labeeb logo: user-approved artwork supplied for this project; platform icon file
 
 
 ## Optional video download tools
-The independent Rust downloader launches yt-dlp, FFmpeg and Node on demand. The standard installer does not bundle these executables. See licenses/video-tools/README.md and accompanying upstream notices. The downloader itself contains no Viora/FreeTube code.
+The independent Rust downloader launches yt-dlp, FFmpeg and Node on demand. The standard installer does not bundle these executables. See licenses/video-tools/README.md and accompanying upstream notices.
 
-## Viora (bundled resources)
-Viora is a modified FreeTube: AGPL-3.0-or-later, `licenses/Viora-AGPL-3.0.txt`. Its built interface and bridge script are shipped in the separate `viora/` folder and loaded at run time in their own tab; they are not compiled into Labeeb, whose own source stays Apache-2.0. Anyone who distributes this package must also offer Viora's complete corresponding source under the AGPL. Viora is not affiliated with Google or YouTube.
 # Markdown rendering
 
 The assistant uses react-markdown (MIT) and remark-gfm (MIT). License texts for installed production frontend dependencies are retained in `licenses/Frontend-dependencies.txt`.
+
+## Windows title bar
+The Snap Layouts overlay for the shell's own maximize button (`src-tauri/src/snap_layout.rs`) is adapted from tauri-plugin-frame: MIT, © 2024 Siddharth, © 2024 clarifei, `licenses/tauri-plugin-frame-MIT.txt`. The plugin itself is not a dependency.

@@ -4,8 +4,6 @@
 
 Node 22, npm, Python 3.12+, Rust stable and native platform tools. Windows requires MSVC C++/Windows SDK and WebView2; macOS requires Xcode command-line tools. See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
-The bundle configuration includes `viora-tauri/app` and `viora-tauri/shim`. Prepare these resource directories before packaging and retain Viora's license and corresponding source. See [third-party notices](THIRD_PARTY_NOTICES.md).
-
 ## Source verification
 
 ```sh

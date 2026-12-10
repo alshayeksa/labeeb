@@ -1,8 +1,12 @@
 import labeebLogo from "./assets/labeeb-logo.png";
-import VideoDownloads, { isYouTubeVideo } from "./VideoDownloads";
+import labeebMark from "./assets/labeeb-mark.png";
+import VideoDownloads from "./VideoDownloads";
+import { isVideoSite, videoKind } from "./video";
 import VideoOffer from "./VideoOffer";
 import PasswordPrompts from "./PasswordPrompts";
-import { KeyRound } from "./icons";
+import WindowControls from "./WindowControls";
+import { Bot, Info, KeyRound, Maximize, MoreHorizontal, Settings } from "./icons";
+import type { Section } from "./useBrowser";
 import type { VideoOfferData } from "./VideoOffer";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
@@ -14,7 +18,6 @@ import {
   CircleHelp,
   Clock3,
   Globe2,
-  LoaderCircle,
   LockKeyhole,
   Plus,
   Minus,
@@ -30,8 +33,6 @@ import { listen } from "@tauri-apps/api/event";
 import { completeAddress, displayAddress, nextZoom, command } from "./bridge";
 import { useBrowser } from "./useBrowser";
 import TabStrip from "./TabStrip";
-import Sidebar, { readSidebarMode, saveSidebarMode } from "./Sidebar";
-import type { SidebarMode } from "./Sidebar";
 import { addressSuggestions } from "./addressSuggestions";
 import { IconButton } from "./components";
 import AssistantPanel from "./AssistantPanel";
@@ -41,11 +42,10 @@ import SavedLibrary from "./SavedLibrary";
 import { Moon, Sun } from "./icons";
 import { useTheme } from "./theme";
 import { activeDownloadCount, useDownloadFlash } from "./downloadFlash";
-import { openViora, vioraSupported, youtubeVideoId } from "./viora";
-import { Clapperboard } from "./icons";
+/** The pages that used to live in the side rail, now a compact group in the toolbar. */
+const topNav = [{key:"bookmarks", icon:Star}, {key:"history", icon:Clock3}, {key:"downloads", icon:ArrowDownToLine}, {key:"settings", icon:Settings}, {key:"about", icon:Info}] as const;
 export default function App() {
   const theme = useTheme();
-  const [videoUrl, setVideoUrl] = useState("");
   const [videoOffer, setVideoOffer] = useState<VideoOfferData | null>(null);
   const lastVideoOffer = useRef(0);
   const [passwordModal, setPasswordModal] = useState(false);
@@ -57,7 +57,7 @@ export default function App() {
     void listen<VideoOfferData>("video-offer", event => {
       const offer = event.payload;
       if (Date.now() - lastVideoOffer.current < 1500) return;
-      try { const url = new URL(offer.url); if (url.protocol !== "https:" || !["youtube", "direct"].includes(offer.kind)) return; } catch { return; }
+      try { const url = new URL(offer.url); if (url.protocol !== "https:" || !["youtube", "direct", "page"].includes(offer.kind)) return; } catch { return; }
       lastVideoOffer.current = Date.now(); setVideoOffer(current => current ?? offer);
     }).then(fn=>{if(disposed) fn(); else stop=fn;}).catch(()=>{});
     return ()=>{disposed=true;stop?.();};
@@ -78,13 +78,22 @@ export default function App() {
     void listen("tab-crashed", () => crashNotice.current()).then(fn=>{if(disposed) fn(); else stop=fn;}).catch(()=>{});
     return ()=>{disposed=true;stop?.();};
   }, [m.isNative]);
+  // A link opened from another program arrives in a new tab; show the page, not a panel.
+  const showBrowser = useRef(() => {});
+  showBrowser.current = () => m.setSection("browser");
+  useEffect(() => {
+    if (!m.isNative) return;
+    let disposed = false; let stop: (()=>void) | undefined;
+    void listen("browser-open-request", () => showBrowser.current()).then(fn=>{if(disposed) fn(); else stop=fn;}).catch(()=>{});
+    return ()=>{disposed=true;stop?.();};
+  }, [m.isNative]);
   const assistantTrigger = useRef<HTMLButtonElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false),
     [address, setAddress] = useState(""),
     [homeAddress, setHomeAddress] = useState(""),
     [confirmHistory, setConfirmHistory] = useState(false),
     [shortcutsOpen, setShortcutsOpen] = useState(false),
-    [sidebarMode, setSidebarMode] = useState<SidebarMode>(readSidebarMode),
+    [toolsOpen, setToolsOpen] = useState(false),
     [suggestionsOpen, setSuggestionsOpen] = useState(false),
     [selectedSuggestion, setSelectedSuggestion] = useState(-1);
   const assistantModel = useMemo(() => ({ t:m.t, notify:m.notify, isNative:m.isNative, refresh:m.refresh, locale:m.locale, aiConfigured:snapshot.settings.aiConfigured }), [m.t,m.notify,m.isNative,m.refresh,m.locale,snapshot.settings.aiConfigured]);
@@ -96,7 +105,6 @@ export default function App() {
   const suggestionRef = useRef<HTMLDivElement>(null);
   const suggestions = useMemo(() => addressSuggestions(address, snapshot.history, snapshot.bookmarks), [address, snapshot.history, snapshot.bookmarks]);
   const showSuggestions = suggestionsOpen && suggestions.length > 0;
-  const changeSidebarMode = (mode: SidebarMode) => { setSidebarMode(mode); saveSidebarMode(mode); };
   const navigateAddress = (value: string) => { setFullscreenControls(false); setSuggestionsOpen(false); setSelectedSuggestion(-1); void m.navigate(value); };
   const addressRef = useRef<HTMLInputElement>(null),
     browserRef = useRef<HTMLDivElement>(null),
@@ -110,6 +118,10 @@ export default function App() {
     const same = (a: string, b: string) => { if (a === b) return true; try { return new URL(a).href === new URL(b).href; } catch { return false; } };
     return snapshot.bookmarks.find(page => same(page.url, activeTab.url));
   }, [snapshot.bookmarks, activeTab?.url]);
+  const ar = m.locale === "ar";
+  const agentTabs = snapshot.tabs.filter(tab => tab.agent).length;
+  // A page's button opens it; pressing it again returns to the website.
+  const openSection = (key: Section) => m.setSection(m.section === key ? "browser" : key);
   const activeDownloads = activeDownloadCount(snapshot);
   const downloadFlash = useDownloadFlash(activeDownloads);
   const connectionKind = activeTab?.url.startsWith("https://")
@@ -143,13 +155,26 @@ export default function App() {
     requestAnimationFrame(() => { addressRef.current?.focus(); addressRef.current?.select(); });
   }, []);
   const newTab = useCallback(async () => { await m.createTab(); focusAddress(); }, [m.createTab, focusAddress]);
+  // Opens Settings at one of its cards; the panel mounts after the section changes.
+  const openSetting = useCallback((id: string) => {
+    m.setSection("settings");
+    let tries = 0;
+    const find = () => {
+      const card = document.getElementById(id);
+      if (card) { card.scrollIntoView?.({ block: "start" }); card.focus({ preventScroll: true }); }
+      else if (++tries < 20) window.setTimeout(find, 50);
+    };
+    window.setTimeout(find, 0);
+  }, [m.setSection]);
   const selectTab = useCallback((id: string) => { setFullscreenControls(false); m.setSection("browser"); void m.run("tab_select", {id}); }, [m.setSection, m.run]);
   const closeTab = useCallback((id: string) => { void m.run("tab_close", {id}); }, [m.run]);
   const moveTab = useCallback((id: string, index: number) => { void m.run("tab_move", {id, index}); }, [m.run]);
   // On macOS the tab strip is the window's title bar, so its empty areas move the window.
   const overlay = !!snapshot.settings.titlebarOverlay;
+  // On Windows the strip is the title bar too, and the shell draws the window buttons.
+  const windowControls = !!snapshot.settings.windowControls && m.isNative;
   const dragWindow = (event: React.MouseEvent<HTMLElement>) => {
-    if (!overlay || event.button !== 0 || snapshot.fullscreen) return;
+    if (!(overlay || windowControls) || event.button !== 0 || snapshot.fullscreen) return;
     const target = event.target as HTMLElement;
     if (target !== event.currentTarget && !target.classList.contains("tab-strip")) return;
     event.preventDefault();
@@ -170,6 +195,7 @@ export default function App() {
   const handleKey = (key: string, ctrl: boolean, shift: boolean, alt: boolean) => {
     key = key.toLowerCase();
     if (key === "escape" && snapshot.fullscreen && fullscreenControls) { setFullscreenControls(false); return true; }
+    if (key === "escape" && toolsOpen && !ctrl && !shift && !alt) { setToolsOpen(false); return true; }
     if (key === "f11" && !ctrl && !shift && !alt) { void m.run("window_fullscreen_toggle"); return true; }
     if ((ctrl && !alt && key === "l") || (alt && key === "d") || key === "f6") { focusAddress(); return true; }
     if (ctrl && !alt) {
@@ -272,7 +298,7 @@ export default function App() {
     activeTab?.id,
     showSuggestions,
     suggestions.length,
-    sidebarMode,
+    toolsOpen,
   ]);
   useEffect(() => {
     if (!confirmHistory && !shortcutsOpen) return;
@@ -308,7 +334,7 @@ export default function App() {
     if (activeTab) void m.run("tab_action", { id: activeTab.id, action });
   };
   return (
-    <div className={`app-shell ${immersive ? "immersive" : ""}${overlay ? " window-buttons" : ""}`} dir={m.locale === "ar" ? "rtl" : "ltr"}>
+    <div className={`app-shell ${immersive ? "immersive" : ""}${overlay ? " window-buttons" : ""}${windowControls && !snapshot.fullscreen ? " window-controls-shown" : ""}`} dir={m.locale === "ar" ? "rtl" : "ltr"}>
       <header className="titlebar" hidden={immersive} onMouseDown={dragWindow}>
         {/* macOS hides its window buttons in full screen, so the shell draws them there. */}
         {overlay && snapshot.fullscreen && <div className="own-window-buttons" dir="ltr">
@@ -316,30 +342,14 @@ export default function App() {
           <span aria-hidden="true"/>
           <button type="button" className="restore" title={t("exitFullscreen")} aria-label={t("exitFullscreen")} onClick={() => void m.run("window_fullscreen_toggle")}/>
         </div>}
-        <div className="brand" dir="rtl">
-          <span className="brand-symbol">
-            <img src={labeebLogo} alt="" width={30} height={30} />
-          </span>
-          <strong>{t("brand")}</strong>
-          <div className="brand-language" role="group" aria-label={t("language")} dir="ltr">
-            <button type="button" lang="ar" aria-pressed={m.locale === "ar"} disabled={m.busy} onClick={() => void m.switchLocale("ar")}>عربي</button>
-            <span aria-hidden="true">/</span>
-            <button type="button" lang="en" aria-pressed={m.locale === "en"} disabled={m.busy} onClick={() => void m.switchLocale("en")}>English</button>
-          </div>
-        </div>
-        <TabStrip tabs={snapshot.tabs} activeId={snapshot.activeTabId} locale={m.locale} t={t} onSelect={selectTab} onClose={closeTab} onMove={moveTab} onNew={newTab} showingBrowser={m.section === "browser"}/>
-        <button type="button" className="maker-badge" dir="ltr"
-          title={m.locale === "ar" ? "افتح alshaye.ai في تبويب جديد" : "Open alshaye.ai in a new tab"}
-          aria-label={m.locale === "ar" ? "By Shaye Alshaye — افتح alshaye.ai في تبويب جديد" : "By Shaye Alshaye — open alshaye.ai in a new tab"}
-          onClick={async () => { if (await m.run("tab_create", { url: "https://alshaye.ai/" })) m.setSection("browser"); }}>
-          <span className="maker-by">By</span> Shaye Alshaye
-        </button>
-        <span className="private-pill">
-          <ShieldCheck size={13} />
-          {t("local")}
+        <span className="brand-symbol" aria-hidden="true">
+          <img src={labeebMark} alt="" width={24} height={24} draggable={false} />
         </span>
+        <TabStrip tabs={snapshot.tabs} activeId={snapshot.activeTabId} locale={m.locale} t={t} onSelect={selectTab} onClose={closeTab} onMove={moveTab} onNew={newTab} showingBrowser={m.section === "browser"}/>
+        {windowControls && <WindowControls maximized={!!snapshot.maximized} hidden={immersive || !!snapshot.fullscreen} rtl={m.locale === "ar"} t={t}/>}
       </header>
       <div className="toolbar" hidden={immersive}>
+        {activeTab?.loading && m.section === "browser" && <span className="load-line" aria-hidden="true"/>}
         <div className="navigation-buttons">
           <IconButton
             label={t("back")}
@@ -419,6 +429,8 @@ export default function App() {
           >
             <ChevronRight size={16} />
           </button>
+          {activeTab && !emptyBrowser && Math.round((activeTab.zoom ?? 1) * 100) !== 100 && <button type="button" className="zoom-chip" dir="ltr" disabled={m.busy} onClick={() => zoom(0)}
+            title={ar ? "أعد الصفحة إلى حجمها الأصلي (Ctrl+0)" : "Reset the page to its original size (Ctrl+0)"}>{Math.round((activeTab.zoom ?? 1) * 100)}%</button>}
           <span className={`bookmark-star ${bookmark ? "saved" : ""}`}>
             <IconButton
               label={bookmark ? (m.locale === "ar" ? "في المفضلة — اضغط للإزالة" : "Bookmarked — click to remove") : t("addBookmark")}
@@ -446,28 +458,30 @@ export default function App() {
             </div>
           </div>}
         </form>
-        {snapshot.settings.passwordSaveSupported && <IconButton label={m.locale === "ar" ? "تعبئة من خزنة لبيب" : "Fill from Labeeb’s vault"} disabled={!m.isNative || !activeTab?.url.startsWith("https://") || m.section !== "browser"} onClick={() => setPasswordFillTab(activeTab?.id ?? null)}><KeyRound size={18}/></IconButton>}
-        <div className="zoom-controls" dir="ltr" aria-label={m.locale === "ar" ? "تكبير الصفحة" : "Page zoom"}>
-          <IconButton label={m.locale === "ar" ? "تصغير (Ctrl−)" : "Zoom out (Ctrl−)"} disabled={emptyBrowser || m.busy || (activeTab?.zoom ?? 1) <= 0.25} onClick={() => zoom(-1)}><Minus size={14} /></IconButton>
-          <button className="zoom-reset" disabled={emptyBrowser || m.busy} onClick={() => zoom(0)} title={m.locale === "ar" ? "الحجم الأصلي (Ctrl+0)" : "Reset zoom (Ctrl+0)"}>{Math.round((activeTab?.zoom ?? 1) * 100)}%</button>
-        <IconButton label={m.locale === "ar" ? "تكبير (Ctrl+)" : "Zoom in (Ctrl+)"} disabled={emptyBrowser || m.busy || (activeTab?.zoom ?? 1) >= 5} onClick={() => zoom(1)}><Plus size={14} /></IconButton>
-        </div>
-          {activeDownloads > 0 && <button type="button" className={`download-indicator ${downloadFlash ? "download-flash" : ""}`} onClick={() => m.setSection("downloads")}
-            title={m.locale === "ar" ? "تحميل جارٍ — افتح التنزيلات" : "Downloading — open Downloads"}
-            aria-label={m.locale === "ar" ? `تحميلات جارية: ${activeDownloads}. افتح التنزيلات` : `Downloads in progress: ${activeDownloads}. Open Downloads`}>
-            <LoaderCircle size={15} className="spin" /><ArrowDownToLine size={15} /><span>{activeDownloads}</span>
-          </button>}
-          {activeTab && vioraSupported(m) && youtubeVideoId(activeTab.url) && <button type="button" className="viora-watch" disabled={m.busy}
-            title={m.locale === "ar" ? "شاهد هذا الفيديو بلا إعلانات في برنامج Viora" : "Watch this video ad-free in the Viora program"}
-            onClick={() => void openViora(m, activeTab.url)}>
-            <Clapperboard size={16}/><span>{m.locale === "ar" ? "بلا إعلانات" : "Ad-free"}</span>
-          </button>}
-          {activeTab && isYouTubeVideo(activeTab.url) && <IconButton label={m.locale === "ar" ? "\u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0641\u064a\u062f\u064a\u0648" : "Download video"} onClick={() => { setVideoUrl(activeTab.url); m.setSection("downloads"); }}><ArrowDownToLine size={18}/></IconButton>}
-        <IconButton label={m.locale === "ar" ? (theme.resolved === "dark" ? "تفعيل الوضع النهاري" : "تفعيل الوضع الليلي") : (theme.resolved === "dark" ? "Switch to light mode" : "Switch to dark mode")} onClick={() => theme.change(theme.resolved === "dark" ? "light" : "dark")}>
-          {theme.resolved === "dark" ? <Sun size={18}/> : <Moon size={18}/>}
-        </IconButton>
-        <IconButton label={m.locale === "ar" ? "بحث داخل الصفحة (Ctrl+F)" : "Find in page (Ctrl+F)"} disabled={emptyBrowser} onClick={() => { if (activeTab) { m.setSection("browser"); void m.run("tab_find", {id:activeTab.id}); } }}><Search size={18}/></IconButton>
-        <IconButton label={m.locale === "ar" ? "اختصارات لوحة المفاتيح" : "Keyboard shortcuts"} onClick={() => setShortcutsOpen(!shortcutsOpen)}><CircleHelp size={18} /></IconButton>
+        {agentTabs > 0 && <button type="button" className="agent-chip" disabled={m.busy}
+          title={ar ? "وكيل ذكي يتحكم الآن في تبويب. اضغط لإيقاف تحكم الوكلاء." : "An AI agent is driving a tab. Click to stop agent control."}
+          onClick={() => void m.run("agent_set_enabled", { enabled: false }, ar ? "أُوقف تحكم الوكلاء في المتصفح." : "Agent control of the browser was stopped.")}>
+          <Bot size={16}/><span>{ar ? "وكيل يتصفح · إيقاف" : "Agent browsing · Stop"}</span>
+        </button>}
+        {activeTab && m.section === "browser" && isVideoSite(activeTab.url) && <button type="button" className="video-get" disabled={m.busy}
+          title={ar ? "تحميل الفيديو المعروض في هذه الصفحة" : "Download the video on this page"}
+          aria-label={ar ? "تحميل الفيديو" : "Download video"}
+          onClick={() => { const kind = videoKind(activeTab.url); if (kind) setVideoOffer({ url: activeTab.url, kind, tabId: activeTab.id }); }}>
+          <ArrowDownToLine size={16}/><span>{ar ? "تحميل الفيديو" : "Get video"}</span>
+        </button>}
+        {snapshot.settings.passwordSaveSupported && <IconButton label={ar ? "تعبئة من خزنة لبيب" : "Fill from Labeeb’s vault"} disabled={!m.isNative || !activeTab?.url.startsWith("https://") || m.section !== "browser"} onClick={() => setPasswordFillTab(activeTab?.id ?? null)}><KeyRound size={18}/></IconButton>}
+        <nav className="top-nav" aria-label={ar ? "صفحات لبيب" : "Labeeb pages"}>
+          {topNav.map(({key, icon: Icon}) => {
+            const current = m.section === key;
+            return <button key={key} type="button" title={t(key)} aria-label={t(key)} aria-current={current ? "page" : undefined}
+              className={`icon-button nav-button${current ? " selected" : ""}${key === "downloads" && downloadFlash ? " download-flash" : ""}`}
+              onClick={() => openSection(key)}>
+              <Icon size={18}/>
+              {key === "downloads" && activeDownloads > 0 && <span className="count-dot" aria-hidden="true">{activeDownloads}</span>}
+            </button>;
+          })}
+        </nav>
+        <IconButton label={ar ? "أدوات إضافية" : "More tools"} active={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}><MoreHorizontal size={18}/></IconButton>
         <button
           ref={assistantTrigger}
           className={`assistant-toggle ${assistantOpen ? "active" : ""}`}
@@ -479,8 +493,31 @@ export default function App() {
           <span>{t("assistant")}</span>
         </button>
       </div>
+      {toolsOpen && !immersive && <div className="tools-strip" role="toolbar" aria-label={ar ? "أدوات إضافية" : "More tools"}>
+        <button type="button" className="tool-button" disabled={emptyBrowser} onClick={() => { if (activeTab) { m.setSection("browser"); void m.run("tab_find", {id:activeTab.id}); } }}
+          title={ar ? "بحث داخل الصفحة (Ctrl+F)" : "Find in page (Ctrl+F)"}><Search size={16}/><span>{ar ? "بحث في الصفحة" : "Find in page"}</span></button>
+        <div className="zoom-controls" dir="ltr" role="group" aria-label={ar ? "تكبير الصفحة" : "Page zoom"}>
+          <IconButton label={ar ? "تصغير (Ctrl−)" : "Zoom out (Ctrl−)"} disabled={emptyBrowser || m.busy || (activeTab?.zoom ?? 1) <= 0.25} onClick={() => zoom(-1)}><Minus size={14} /></IconButton>
+          <button type="button" className="zoom-reset" disabled={emptyBrowser || m.busy} onClick={() => zoom(0)} title={ar ? "الحجم الأصلي (Ctrl+0)" : "Reset zoom (Ctrl+0)"}>{Math.round((activeTab?.zoom ?? 1) * 100)}%</button>
+          <IconButton label={ar ? "تكبير (Ctrl+)" : "Zoom in (Ctrl+)"} disabled={emptyBrowser || m.busy || (activeTab?.zoom ?? 1) >= 5} onClick={() => zoom(1)}><Plus size={14} /></IconButton>
+        </div>
+        <button type="button" className="tool-button" onClick={() => theme.change(theme.resolved === "dark" ? "light" : "dark")}
+          aria-label={ar ? (theme.resolved === "dark" ? "تفعيل الوضع النهاري" : "تفعيل الوضع الليلي") : (theme.resolved === "dark" ? "Switch to light mode" : "Switch to dark mode")}>
+          {theme.resolved === "dark" ? <Sun size={16}/> : <Moon size={16}/>}<span>{ar ? (theme.resolved === "dark" ? "الوضع النهاري" : "الوضع الليلي") : (theme.resolved === "dark" ? "Light mode" : "Dark mode")}</span>
+        </button>
+        <button type="button" className="tool-button" disabled={!m.isNative} onClick={() => void m.run("window_fullscreen_toggle")}
+          title="F11"><Maximize size={16}/><span>{ar ? "ملء الشاشة" : "Full screen"}</span></button>
+        <button type="button" className="tool-button" aria-label={ar ? "اختصارات لوحة المفاتيح" : "Keyboard shortcuts"} onClick={() => setShortcutsOpen(!shortcutsOpen)}>
+          <CircleHelp size={16}/><span>{ar ? "الاختصارات" : "Shortcuts"}</span></button>
+        <div className="brand-language" role="group" aria-label={t("language")} dir="ltr">
+          <button type="button" lang="ar" aria-pressed={m.locale === "ar"} disabled={m.busy} onClick={() => void m.switchLocale("ar")}>عربي</button>
+          <span aria-hidden="true">/</span>
+          <button type="button" lang="en" aria-pressed={m.locale === "en"} disabled={m.busy} onClick={() => void m.switchLocale("en")}>English</button>
+        </div>
+        <span className="tools-spacer"/>
+        <IconButton label={t("close")} onClick={() => setToolsOpen(false)}><X size={15}/></IconButton>
+      </div>}
       <div className={`workspace ${assistantOpen && !immersive ? "assistant-open" : "assistant-closed"}`}>
-        {!immersive && <Sidebar model={m} mode={sidebarMode} onModeChange={changeSidebarMode} />}
         <main key={m.section} className={`main-content${m.section !== "browser" ? " internal-page-scroll" : ""}`}>
           {m.connectionError && (
             <div className="connection-banner" role="alert">
@@ -533,6 +570,24 @@ export default function App() {
                     </button>
                   </form>
                   <div className="feature-cards">
+                    <article className="featured">
+                      <Bot size={21} />
+                      <h3>{t("agentCard")}</h3>
+                      <p>{t("agentCardDetail")}</p>
+                      <button type="button" className="card-action" onClick={() => openSetting("settings-agent")}>
+                        {t("agentCardAction")}
+                        <ArrowLeft size={14} className="rtl-icon" aria-hidden="true" />
+                      </button>
+                    </article>
+                    <article className="featured">
+                      <ArrowDownToLine size={21} />
+                      <h3>{t("importCard")}</h3>
+                      <p>{t("importCardDetail")}</p>
+                      <button type="button" className="card-action" onClick={() => openSetting("settings-import")}>
+                        {t("importCardAction")}
+                        <ArrowLeft size={14} className="rtl-icon" aria-hidden="true" />
+                      </button>
+                    </article>
                     <article>
                       <ShieldCheck size={21} />
                       <h3>{t("secure")}</h3>
@@ -590,7 +645,7 @@ export default function App() {
                   <h1>{t("downloads")}</h1>
                 </div>
               </div>
-              <VideoDownloads key={videoUrl} m={m} initialUrl={videoUrl} />
+              <VideoDownloads m={m} initialUrl="" />
             </div>
           )}
           {m.section === "settings" && <SettingsPanel model={m} theme={theme} />}
@@ -598,15 +653,6 @@ export default function App() {
         </main>
         <AssistantPanel model={assistantModel} tabs={snapshot.tabs} activeId={snapshot.activeTabId} open={assistantOpen && !immersive} onClose={closeAssistant} onOpenSettings={openAssistantSettings} onOpenLink={openAssistantLink} />
       </div>
-      <footer className="statusbar" hidden={immersive}>
-        <span>
-          <span
-            className={`status-dot ${m.isNative && !m.connectionError ? "connected" : ""}`}
-          />
-          {t(m.isNative ? "ready" : "notConnected")}
-        </span>
-        <span className="keyboard-hint">{t("keyboardHint")}</span>
-      </footer>
       {m.toast && (
         <div
           ref={toastRef}

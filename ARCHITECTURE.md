@@ -14,6 +14,14 @@ SQLite stores history, bookmarks and nonsecret settings with parameterized queri
 
 Labeeb's password vault stores only IDs, HTTPS origins and usernames in a separate SQLite database, opened lazily. Secrets are held by Windows Credential Manager. A top-level HTTPS login-form script proposes credentials only when Labeeb saving is enabled; the native message handler validates the sender URL against WebView2's current document, checks the active visible tab, rate-limits proposals, and holds at most one pending secret for 120 seconds. Only metadata reaches the trusted shell's approval dialog. Saving/updating, filling, reveal and delete require native Windows UserConsentVerifier verification (manual additions remain explicit vault actions). Fill is requested by the user, matches the exact origin, rechecks the document URL before and after authentication and at script execution, and never submits forms. Remote pages have no vault IPC permissions. Native WebView2 password saving is always disabled; existing native passwords are neither imported nor silently deleted. See docs/verification/windows-0.1.28.md for scope and validation limitations.
 
+## Agent control and system integration
+
+`agent.rs` serves the opt-in control channel that lets an external AI agent drive tabs: list, open, navigate, read (`agent-page.js` builds a text snapshot with element references), click, fill, key presses, JavaScript evaluation and, on Windows, screenshots. On Windows the engine is Chromium (WebView2), and clicks, text and keys for the tab in front are sent through its DevTools protocol as real input; elsewhere they are scripted page events. The agent runs `labeeb-agent.exe` on Windows (a console program installed beside the browser) or `labeeb-browser agent ...` on macOS; both are `agent_cli.rs`. Settings can save a skill file (`SKILL.md`) that teaches an agent host the command. See SECURITY.md for the channel's boundary.
+
+`browser_import.rs` reads bookmarks and history from the current user's Chrome and Edge profiles when the person asks in Settings, and `Store::import` adds them in one transaction; passwords and cookies are out of scope.
+
+`default_browser.rs` registers Labeeb as a browser for the current user on request and opens the system's default-apps page. Links arrive as a launch argument on Windows (a second launch forwards its link to the running copy over a local pipe) and as an open-URL event on macOS.
+
 ## AI assistant
 
 AI chat is a Rust request to a fixed provider endpoint using an OS-keychain key. User-entered chat text is transmitted; page contents are not automatically attached. Responses are displayed as text, not executed as tools or instructions.

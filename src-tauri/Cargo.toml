@@ -1,14 +1,20 @@
 [package]
 name = "labeeb-browser"
-version = "0.1.54"
+version = "0.1.55"
 edition = "2021"
 license = "Apache-2.0"
+default-run = "labeeb-browser"
 [lib]
 name = "labeeb_core"
 crate-type = ["lib", "cdylib", "staticlib"]
 [[bin]]
 name = "labeeb-browser"
 path = "src/main.rs"
+required-features = ["desktop"]
+# The console command AI agents run to drive the browser on Windows.
+[[bin]]
+name = "labeeb-agent"
+path = "src/agent_main.rs"
 required-features = ["desktop"]
 [features]
 default = ["desktop"]
@@ -40,4 +46,4 @@ objc2 = "0.6"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
 windows-future = "0.3"
-windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_WinRT", "Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_WinRT", "Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Console"] }

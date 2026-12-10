@@ -70,7 +70,7 @@ impl Store {
                 params![title, url],
             )
             .map_err(|e| e.to_string())?;
-        self.db.execute("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT 10000)",[]).map_err(|e|e.to_string())?;
+        self.db.execute("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visited_at DESC,id DESC LIMIT 10000)",[]).map_err(|e|e.to_string())?;
         self.changed();
         Ok(())
     }
@@ -80,7 +80,7 @@ impl Store {
             .prepare(if bookmarks {
                 "SELECT id,title,url,visited_at FROM bookmarks ORDER BY id DESC"
             } else {
-                "SELECT id,title,url,visited_at FROM history ORDER BY id DESC"
+                "SELECT id,title,url,visited_at FROM history ORDER BY visited_at DESC,id DESC"
             })
             .map_err(|e| e.to_string())?;
         let rows = s
@@ -100,6 +100,24 @@ impl Store {
         self.db.execute("INSERT INTO bookmarks(title,url) VALUES(?1,?2) ON CONFLICT(url) DO UPDATE SET title=excluded.title",params![title,url]).map_err(|e|e.to_string())?;
         self.changed();
         Ok(())
+    }
+    /// Adds bookmarks and visits read from another browser in one transaction and
+    /// returns how many of each were new. A bookmark already saved keeps its title,
+    /// and a visit already imported is not added twice, so importing again is safe.
+    pub fn import(&self, bookmarks: &[(String, String)], history: &[(String, String, i64)]) -> Result<(usize, usize), String> {
+        let tx = self.db.unchecked_transaction().map_err(|e| e.to_string())?;
+        let (mut saved, mut visited) = (0, 0);
+        {
+            let mut add = tx.prepare("INSERT OR IGNORE INTO bookmarks(title,url) VALUES(?1,?2)").map_err(|e| e.to_string())?;
+            // The list is newest-last in the other browser; Labeeb shows the highest id first.
+            for (title, url) in bookmarks.iter().rev() { saved += add.execute(params![title, url]).map_err(|e| e.to_string())?; }
+            let mut add = tx.prepare("INSERT INTO history(title,url,visited_at) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM history WHERE url=?2 AND visited_at=?3)").map_err(|e| e.to_string())?;
+            for (title, url, time) in history.iter().rev() { visited += add.execute(params![title, url, time]).map_err(|e| e.to_string())?; }
+            tx.execute("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visited_at DESC,id DESC LIMIT 10000)", []).map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        if saved + visited > 0 { self.changed(); }
+        Ok((saved, visited))
     }
     pub fn remove_bookmark(&self, id: i64) -> Result<(), String> {
         self.db
@@ -141,6 +159,42 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn importing_adds_only_what_is_new_and_keeps_history_in_time_order() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        s.bookmark("Mine", "https://example.com/").unwrap();
+        s.visit("Today", "https://today.example/").unwrap();
+        let start = s.library_revision();
+        let bookmarks = vec![("First".to_owned(), "https://first.example/".to_owned()), ("Theirs".to_owned(), "https://example.com/".to_owned())];
+        let history = vec![("New".to_owned(), "https://new.example/".to_owned(), 1_700_000_000), ("Old".to_owned(), "https://old.example/".to_owned(), 1_600_000_000)];
+        assert_eq!(s.import(&bookmarks, &history).unwrap(), (1, 2));
+        assert_ne!(s.library_revision(), start);
+        let saved = s.entries(true).unwrap();
+        assert_eq!(saved.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["First", "Mine"]);
+        let visits = s.entries(false).unwrap();
+        assert_eq!(visits.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Today", "New", "Old"]);
+        assert_eq!(visits[2].visited_at, 1_600_000_000);
+        let again = s.library_revision();
+        assert_eq!(s.import(&bookmarks, &history).unwrap(), (0, 0));
+        assert_eq!(s.library_revision(), again);
+        assert_eq!(s.entries(false).unwrap().len(), 3);
+    }
+    #[test]
+    fn a_full_history_drops_the_oldest_visit_not_the_users_latest() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        s.visit("Mine", "https://mine.example/").unwrap();
+        let old: Vec<_> = (0..10_000).map(|i| (format!("Old {i}"), format!("https://old.example/{i}"), 1_500_000_000 + i)).collect();
+        assert_eq!(s.import(&[], &old).unwrap(), (0, 10_000));
+        let visits = s.entries(false).unwrap();
+        assert_eq!(visits.len(), 10_000);
+        assert_eq!(visits[0].title, "Mine");
+        assert!(!visits.iter().any(|e| e.title == "Old 0"), "the oldest imported page made room");
+        s.visit("Next", "https://next.example/").unwrap();
+        let visits = s.entries(false).unwrap();
+        assert_eq!(visits.len(), 10_000);
+        assert!(visits.iter().any(|e| e.title == "Mine") && visits.iter().any(|e| e.title == "Next"));
+        assert!(!visits.iter().any(|e| e.title == "Old 1"));
+    }
     #[test]
     fn session_restores_order_active_tab_and_zoom_without_changing_library_revision() {
         let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("session.sqlite");

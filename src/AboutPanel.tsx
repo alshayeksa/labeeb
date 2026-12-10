@@ -1,15 +1,13 @@
 import { useState } from "react";
 import type { MouseEvent } from "react";
 import AboutFeatures from "./AboutFeatures";
-import { ArrowUpRight, Clapperboard, Globe2, MapPin } from "./icons";
+import { ArrowUpRight, Globe2, MapPin } from "./icons";
 import aboutArtwork from "./assets/labeeb-about.png";
 import { version } from "../package.json";
 import appLicense from "../LICENSE?raw";
 import notices from "../THIRD_PARTY_NOTICES.md?raw";
 import fontLicense from "../licenses/Tajawal-OFL.txt?raw";
-import vioraLicense from "../licenses/Viora-AGPL-3.0.txt?raw";
 import type { BrowserModel } from "./useBrowser";
-import { openViora, vioraSupported } from "./viora";
 
 export default function AboutPanel({ model: m }: { model: BrowserModel }) {
   const openWebsite = async (event: MouseEvent<HTMLAnchorElement>) => {
@@ -64,18 +62,6 @@ export default function AboutPanel({ model: m }: { model: BrowserModel }) {
         <div><h2>{m.t("developedInSaudi")}</h2><p>{m.t("openSourceFoundation")}</p></div>
         <span className="about-origin-country" lang="en" dir="ltr">SAUDI ARABIA</span>
       </section>
-      <section className="about-origin about-viora" aria-labelledby="about-viora-title">
-        <span className="about-origin-icon"><Clapperboard size={22} aria-hidden="true" /></span>
-        <div>
-          <h2 id="about-viora-title"><bdi lang="en">Viora</bdi> — {ar ? "مشاهدة بلا إعلانات" : "ad-free viewing"}</h2>
-          <p>{ar
-            ? "مشغّل يوتيوب من تطوير شايع الشايع، مدمج في لبيب ويعمل في تبويب معزول لا يشارك ملفات تعريف الارتباط مع تصفحك. يستند إلى مشروع FreeTube مفتوح المصدر، ولا تربطه أي صلة بشركة Google أو منصة YouTube."
-            : "A YouTube player developed by Shaye Alshaye and integrated into Labeeb. It runs in an isolated tab that shares no cookies with your browsing. Based on the open-source FreeTube project; not affiliated with Google or YouTube."}</p>
-        </div>
-        {vioraSupported(m) && <button type="button" className="button about-viora-open" disabled={m.busy || !m.isNative} onClick={() => void openViora(m)}>
-          {ar ? "افتح Viora" : "Open Viora"}<ArrowUpRight size={16} aria-hidden="true" />
-        </button>}
-      </section>
       <section className="about-origin" aria-labelledby="about-engine-title">
         <span className="about-origin-icon"><Globe2 size={22} aria-hidden="true" /></span>
         <div>
@@ -92,13 +78,11 @@ export default function AboutPanel({ model: m }: { model: BrowserModel }) {
             <div><dt>Tauri · React · TypeScript · Rust</dt><dd>{m.t("creditsApp")}</dd></div>
             <div><dt>WebView2 · WKWebView</dt><dd>{m.t("creditsBrowsing")}</dd></div>
             <div><dt>Tajawal</dt><dd>{m.t("creditsFont")}</dd></div>
-            <div><dt>Viora · FreeTube</dt><dd>{ar ? "مشغّل يوتيوب بلا إعلانات؛ برنامج مستقل يُرفق مع لبيب بترخيص AGPL-3.0" : "Ad-free YouTube player; a separate program distributed with Labeeb under AGPL-3.0"}</dd></div>
-          </dl>
+            </dl>
           {[
             [m.t("sourceNotices"), notices],
             ["Labeeb — Apache-2.0", appLicense],
             ["Tajawal — SIL Open Font License", fontLicense],
-            ["Viora (FreeTube) — AGPL-3.0", vioraLicense],
           ].map(([label, content]) => (
             <details className="about-license" key={label}>
               <summary>{label}</summary><pre dir="ltr" lang="en">{content}</pre>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-export interface VideoOfferData {url:string; kind:"youtube" | "direct"; tabId:string}
+import type { VideoKind } from "./video";
+export interface VideoOfferData {url:string; kind:VideoKind; tabId:string}
 export default function VideoOffer({offer, ar, busy, close, download}: {
   offer:VideoOfferData; ar:boolean; busy:boolean; close:()=>void; download:(quality:string)=>void;
 }) {
@@ -21,8 +22,9 @@ export default function VideoOffer({offer, ar, busy, close, download}: {
       <h2 id="video-offer-title">{ar ? "تحميل هذا الفيديو" : "Download this video"}</h2>
       <p dir="ltr">{new URL(offer.url).hostname}</p>
       <p>{ar ? "اختر الصيغة وسيبدأ التحميل في الخلفية وتعود للفيديو." : "Choose a format to download in the background and return to your video."}</p>
+      {offer.kind === "page" && <p className="field-hint">{ar ? "الجودة حتى الحد المختار حسب ما يتيحه الموقع. المقاطع الخاصة أو التي تتطلب تسجيل الدخول قد لا تُحمَّل." : "Quality up to the chosen limit, as the site allows. Private clips or ones that need sign-in may not download."}</p>}
       <div className="button-row">
-        {offer.kind === "youtube" ? <>
+        {offer.kind !== "direct" ? <>
           <button className="button primary" disabled={busy} onClick={()=>download("720")}>720p</button>
           <button className="button" disabled={busy} onClick={()=>download("1080")}>1080p</button>
           <button className="button" disabled={busy} onClick={()=>download("audio")}>{ar ? "صوت فقط" : "Audio only"}</button>

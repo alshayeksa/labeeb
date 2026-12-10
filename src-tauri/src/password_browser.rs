@@ -120,9 +120,6 @@ pub unsafe fn install(
             let Ok(site) = password_vault::origin(&source) else {
                 return Ok(());
             };
-            if crate::viora_host::is_mount_url(&source) {
-                return Ok(());
-            }
             let mut current = PWSTR::null();
             web.Source(&mut current)?;
             if webview2_com::take_pwstr(current) != source {
@@ -384,9 +381,6 @@ pub async fn password_fill_choices(w: Webview, app: AppHandle, tab: String) -> R
         .map_err(|_| "VAULT_PAGE_CHANGED")?
         .to_string();
     let origin = password_vault::origin(&url)?;
-    if crate::viora_host::is_mount_url(&url) {
-        return Err("VAULT_INVALID_SITE".into());
-    }
     tauri::async_runtime::spawn_blocking(move || {
         let entries = app
             .state::<VaultLocation>()

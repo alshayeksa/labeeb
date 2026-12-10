@@ -57,6 +57,7 @@ export const Zap = glyph("Zap", "m13 2-9 12h7l-1 8 10-13h-7V2Z");
 export const BookOpen = glyph("BookOpen", "M12 5C9 3 6 3 3 4v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Zm0 0v15");
 export const Bot = glyph("Bot", "M7 7h10a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4v-5a4 4 0 0 1 4-4Zm5 0V3m-2 0h4M8 12v2m8-2v2m-7 3h6");
 export const MoreHorizontal = glyph("MoreHorizontal", "M5 12h.01M12 12h.01M19 12h.01");
+export const Maximize = glyph("Maximize", "M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4");
 export const Download = ArrowDownToLine;
 export const LockKeyhole = Lock;
 export const Settings2 = Settings;

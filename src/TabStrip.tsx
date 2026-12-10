@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { useFavicon } from "./favicon";
-import { Globe2, LoaderCircle, Plus, X } from "./icons";
+import { Bot, Globe2, LoaderCircle, Plus, X } from "./icons";
 import { IconButton } from "./components";
 import type { Tab } from "./bridge";
 import type { Locale, TranslationKey } from "./i18n";
@@ -32,6 +32,7 @@ const TabItem = memo(function TabItem({tab, active, locale, t, onSelect, onClose
         : favicon && favicon !== broken ? <img className="tab-icon" src={favicon} alt="" width={16} height={16} draggable={false} onError={()=>setBroken(favicon)}/>
         : <Globe2 size={16} className="tab-icon"/>}
       <span dir="auto">{title}</span>
+      {tab.agent && <Bot size={14} className="tab-agent" aria-label={locale === "ar" ? "يتحكم به وكيل ذكي" : "Driven by an AI agent"}/>}
     </button>
     <button type="button" className="tab-close" tabIndex={active ? 0 : -1} title={t("closeTab")} aria-label={`${t("closeTab")}: ${title}`} onClick={()=>onClose(tab.id)}><X size={12}/></button>
   </div>;

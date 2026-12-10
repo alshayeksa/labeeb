@@ -9,6 +9,8 @@ export interface Tab {
   deferred?: boolean;
   /** Site whose icon is ready to be fetched with the `favicon` command. */
   icon?: string;
+  /** An AI agent has driven this tab through the control channel in the last moments. */
+  agent?: boolean;
 }
 export interface SavedPage {
   id: number;
@@ -34,6 +36,8 @@ export interface Download {
 }
 export interface Snapshot {
   fullscreen?: boolean;
+  /** Windows: the window fills the screen, so the maximize button shows restore. */
+  maximized?: boolean;
   video?: { folder: string; ready: boolean; jobs: VideoJob[] };
   libraryRevision?: number;
   tabs: Tab[];
@@ -41,7 +45,11 @@ export interface Snapshot {
   history: SavedPage[];
   bookmarks: SavedPage[];
   downloads: Download[];
-  settings: { passwordSave?: boolean; passwordSaveSupported?: boolean; locale: "ar" | "en"; aiConfigured: boolean; aiProvider?: AiProvider; aiConnection?: {provider: AiProvider; model: string; endpoint: string; protocol: "openai" | "anthropic"; workspace: string}; vioraPath?: string | null; vioraBuiltIn?: boolean; vioraSupported?: boolean; fullscreenImmersive?: boolean; titlebarOverlay?: boolean };
+  settings: { passwordSave?: boolean; passwordSaveSupported?: boolean; locale: "ar" | "en"; aiConfigured: boolean; aiProvider?: AiProvider; aiConnection?: {provider: AiProvider; model: string; endpoint: string; protocol: "openai" | "anthropic"; workspace: string}; fullscreenImmersive?: boolean; titlebarOverlay?: boolean; windowControls?: boolean;
+    /** Whether this system lets Labeeb be offered as the default browser, and whether it is registered. */
+    defaultBrowser?: { supported: boolean; registered: boolean; isDefault: boolean };
+    /** The control channel AI agents use to drive the browser through the browsing skill. */
+    agent?: { enabled: boolean; command: string } };
 }
 export interface VideoJob {
   id: string; url: string; title: string; quality: string; status: string;
@@ -79,21 +87,13 @@ export function readSearchEngine(): SearchEngine {
 export function saveSearchEngine(value: SearchEngine) {
   try { localStorage.setItem(searchKey, value); } catch { /* Keep the default. */ }
 }
-/** Viora's interface is served to its tab at this address. */
-export const VIORA_MOUNT = "https://www.youtube.com/__viora/";
-/** What the address bar shows for a page: Viora pages get a short `viora:` form. */
+/** What the address bar shows for a page. */
 export function displayAddress(url: string): string {
-  if (!url.startsWith(VIORA_MOUNT)) return url;
-  const hash = url.indexOf("#");
-  return `viora:${hash >= 0 ? url.slice(hash + 1) : "/"}`;
+  return url;
 }
 export function normalizeAddress(input: string, engine: SearchEngine = readSearchEngine()): string {
   const value = input.trim();
   if (!value) return "";
-  if (/^viora:/i.test(value)) {
-    const route = value.slice(6).replace(/^\/*/, "/");
-    return `${VIORA_MOUNT}index.html${route === "/" ? "" : `#${route}`}`;
-  }
   if (/^https?:\/\//i.test(value)) {
     const u = new URL(value);
     if (u.username || u.password) throw Error("credentials-in-url");

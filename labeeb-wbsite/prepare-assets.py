@@ -5,7 +5,7 @@ import shutil
 root = Path(__file__).resolve().parent
 assets = root / 'assets'
 assets.mkdir(exist_ok=True)
-images = {'about':'19-about.png','assistant':'07-assistant-conversation.png','assistant-en':'09-assistant-en-light.png','direct-download':'28-video-downlaod.png','video-download':'15-video-download.png','library':'14-downloads-library.png'}
+images = {'home':'01-home-ar-dark.png','home-en':'03-home-en-dark.png','about':'19-about.png','assistant':'07-assistant-conversation.png','assistant-en':'09-assistant-en-light.png','direct-download':'28-video-downlaod.png','video-download':'15-video-download.png','library':'14-downloads-library.png'}
 for name, filename in images.items():
     with Image.open(root / 'images' / filename) as image:
         image.thumbnail((1600, 1200), Image.Resampling.LANCZOS)

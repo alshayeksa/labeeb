@@ -30,7 +30,12 @@ struct Tab {
     deferred: bool,
     #[serde(skip)]
     navigation_id: Option<u64>,
+    /// When an AI agent last drove this tab through the control channel; 0 if never.
+    #[serde(skip)]
+    agent_ms: u64,
 }
+/// How long after an agent's last request a tab still shows the agent mark.
+const AGENT_MARK_MS: u64 = 20_000;
 impl Tab {
     fn complete_navigation(&mut self, id: u64, success: bool) -> Option<(String, String)> {
         if self.navigation_id != Some(id) { return None; }
@@ -86,10 +91,9 @@ struct AppState {
     restore_pending: AtomicBool,
     session_save_pending: AtomicBool,
     last_popup_ms: std::sync::atomic::AtomicU64,
+    /// Links the system asked Labeeb to open before the window was ready.
+    pending_open: Mutex<Vec<String>>,
     data: Mutex<Data>,
-    /// Present when a prepared Viora interface was found; Viora then opens as a tab.
-    viora: Option<Arc<crate::viora_host::VioraHost>>,
-    viora_profile: PathBuf,
     favicons: Arc<crate::favicon::Favicons>,
 }
 fn lock(s: &AppState) -> Result<std::sync::MutexGuard<'_, Data>> {
@@ -132,7 +136,7 @@ fn diagnostics_snapshot(w: Webview, state: State<'_, AppState>) -> Result<Value>
 }
 
 #[cfg(windows)]
-fn install_navigation_diagnostics(app: &AppHandle, id: &str, target: &str, viora: Option<Arc<crate::viora_host::VioraHost>>) -> Result<()> {
+fn install_navigation_diagnostics(app: &AppHandle, id: &str, target: &str) -> Result<()> {
     use webview2_com::{NavigationStartingEventHandler, NavigationCompletedEventHandler, SourceChangedEventHandler,
         ProcessFailedEventHandler, DownloadStartingEventHandler, BytesReceivedChangedEventHandler, StateChangedEventHandler, GetCookiesCompletedHandler,
         Microsoft::Web::WebView2::Win32::*};
@@ -147,9 +151,7 @@ fn install_navigation_diagnostics(app: &AppHandle, id: &str, target: &str, viora
             if let Err(error) = web.Settings().and_then(|s| s.cast::<ICoreWebView2Settings4>()).and_then(|s| s.SetIsPasswordAutosaveEnabled(false)) {
                 log.record("password_settings_error", &tab, json!({"hresult":error.code().0}));
             }
-            if viora.is_none() {
-                if let Err(error) = crate::password_browser::install(&web, event_app.clone(), tab.clone()) { log.record("password_manager_error", &tab, json!({"hresult":error.code().0})); }
-            }
+            if let Err(error) = crate::password_browser::install(&web, event_app.clone(), tab.clone()) { log.record("password_manager_error", &tab, json!({"hresult":error.code().0})); }
             let pending = Arc::new(Mutex::new(HashMap::<u64, (std::time::Instant, String)>::new()));
             let starts = pending.clone();
             let start_log = log.clone();
@@ -204,7 +206,7 @@ fn install_navigation_diagnostics(app: &AppHandle, id: &str, target: &str, viora
                     if let Ok(mut d) = end_app.state::<AppState>().data.lock() {
                         let mut visit = None;
                         if let Some(tab) = d.tabs.iter_mut().find(|t| t.id == end_tab) { visit = tab.complete_navigation(nav, success.as_bool()); }
-                        if let Some((title, url)) = visit { if !crate::viora_host::is_mount_url(&url) { let _ = d.store.visit(&title, &url); } }
+                        if let Some((title, url)) = visit { let _ = d.store.visit(&title, &url); }
                     }
                     changed(&end_app);
                     save_session_later(&end_app);
@@ -340,7 +342,6 @@ fn install_navigation_diagnostics(app: &AppHandle, id: &str, target: &str, viora
                 })), &mut token)?;
             }
             log.record("observers_ready", &tab, json!({"engine":"WebView2"}));
-            if let Some(host) = viora { crate::viora_host::mount(host, &web)?; }
             web.Navigate(&HSTRING::from(&target))?;
             Ok(())
         })();
@@ -356,18 +357,26 @@ async fn app_snapshot(w: Webview, app: AppHandle, state: State<'_, AppState>, li
         let active = lock(&state)?.active.clone();
         if let Some(id) = active { ensure_native(&app, &id)?; select_native(&app, &id, false)?; }
     }
+    let waiting: Vec<String> = state.pending_open.lock().map(|mut list| list.drain(..).collect()).unwrap_or_default();
+    for url in waiting { let _ = create_tab(&app, &url); }
+    let default_browser = crate::default_browser::status();
+    let agent_command = crate::agent_cli::command_line();
     // Window queries synchronously wait for the UI thread. Never hold `data`
     // across this call: browser_bounds and WebView callbacks on that thread
     // also acquire it, which otherwise deadlocks during startup or resize.
     let fullscreen = app.get_window("main").map(|w| w.is_fullscreen()).transpose().map_err(|e| e.to_string())?.unwrap_or(false);
+    let maximized = app.get_window("main").map(|w| w.is_maximized()).transpose().map_err(|e| e.to_string())?.unwrap_or(false);
     let d = lock(&state)?;
     let revision = d.store.library_revision();
-    let mut value = json!({"fullscreen":fullscreen,"tabs":d.tabs,"activeTabId":d.active,"libraryRevision":revision,
+    let mut value = json!({"fullscreen":fullscreen,"maximized":maximized,"tabs":d.tabs,"activeTabId":d.active,"libraryRevision":revision,
         "video":state.video.snapshot(),"downloads":d.downloads,
-        "settings":{"passwordSaveSupported":cfg!(windows),"passwordSave":d.store.setting("vault-save").as_deref() == Some("true"),"locale":d.store.locale(),"aiConfigured":state.ai_configured.load(Ordering::Relaxed),"aiProvider":crate::ai_provider::Connection::load(&d.store)?.provider,"aiConnection":crate::ai_provider::Connection::load(&d.store)?,"vioraPath":d.store.setting(VIORA_PATH_KEY),"vioraBuiltIn":state.viora.is_some(),"vioraSupported":cfg!(windows),"fullscreenImmersive":!cfg!(target_os = "macos"),"titlebarOverlay":cfg!(target_os = "macos")}});
+        "settings":{"passwordSaveSupported":cfg!(windows),"passwordSave":d.store.setting("vault-save").as_deref() == Some("true"),"locale":d.store.locale(),"aiConfigured":state.ai_configured.load(Ordering::Relaxed),"aiProvider":crate::ai_provider::Connection::load(&d.store)?.provider,"aiConnection":crate::ai_provider::Connection::load(&d.store)?,"fullscreenImmersive":!cfg!(target_os = "macos"),"titlebarOverlay":cfg!(target_os = "macos"),"windowControls":cfg!(windows),
+            "defaultBrowser":default_browser,"agent":{"enabled":d.store.setting("agent-enabled").as_deref() == Some("true"),"command":agent_command}}});
+    let now = now_ms();
     // Each tab names the site whose icon is ready; the shell asks for the image once per site.
     if let Some(tabs) = value["tabs"].as_array_mut() {
         for (tab, entry) in d.tabs.iter().zip(tabs) {
+            if tab.agent_ms != 0 && now.saturating_sub(tab.agent_ms) < AGENT_MARK_MS { entry["agent"] = json!(true); }
             let Some(site) = crate::favicon::site(&tab.url) else { continue };
             let notify = app.clone();
             if state.favicons.ready(&site, move || changed(&notify)) { entry["icon"] = json!(site); }
@@ -431,7 +440,7 @@ fn memory_priority(view: &Webview, active: bool) {
     let _ = (view, active);
 }
 
-fn create_tab(app: &AppHandle, input: &str) -> Result<()> {
+fn create_tab(app: &AppHandle, input: &str) -> Result<String> {
     let url = navigation_url(input)?;
     let id = format!("tab-{}", uuid::Uuid::new_v4());
     let state = app.state::<AppState>();
@@ -448,13 +457,15 @@ fn create_tab(app: &AppHandle, input: &str) -> Result<()> {
             zoom: 1.0,
             deferred: true,
             navigation_id: None,
+            agent_ms: 0,
         });
         d.active = Some(id.clone());
         d.bounds
     };
     ensure_native(app, &id)?;
     save_session_later(app);
-    select_native(app, &id, bounds.4)
+    select_native(app, &id, bounds.4)?;
+    Ok(id)
 }
 fn ensure_native(app: &AppHandle, id: &str) -> Result<()> {
     if app.get_webview(id).is_some() { return Ok(()); }
@@ -481,18 +492,10 @@ fn ensure_native(app: &AppHandle, id: &str) -> Result<()> {
     let initial_url = url::Url::parse("about:blank").unwrap();
     #[cfg(not(windows))]
     let initial_url = url.clone();
-    // A Viora tab runs the Viora interface from local files in its own engine
-    // profile, so it shares no cookies or storage with ordinary browsing.
-    let viora_host = if crate::viora_host::is_mount_url(url.as_str()) { state.viora.clone() } else { None };
-    let viora_tab = viora_host.is_some();
-    let mut builder = WebviewBuilder::new(&id, WebviewUrl::External(initial_url));
-    if viora_tab { builder = builder.data_directory(state.viora_profile.clone()); }
-    else {
-        let script = include_str!("password-page.js").replace("const traceEnabled = false;", if crate::password_browser::tracing() { "const traceEnabled = true;" } else { "const traceEnabled = false;" });
-        builder = builder.initialization_script(&script);
-        builder = builder.initialization_script(include_str!("password-discovery.js"));
-    }
-    let builder = builder
+    let script = include_str!("password-page.js").replace("const traceEnabled = false;", if crate::password_browser::tracing() { "const traceEnabled = true;" } else { "const traceEnabled = false;" });
+    let builder = WebviewBuilder::new(&id, WebviewUrl::External(initial_url))
+        .initialization_script(&script)
+        .initialization_script(include_str!("password-discovery.js"))
         .initialization_script_for_all_frames(include_str!("video-overlay.js"))
         .on_navigation(move |u| {
             if u.scheme() == "labeeb-video" {
@@ -508,13 +511,6 @@ fn ensure_native(app: &AppHandle, id: &str) -> Result<()> {
                 return false;
             }
             if !native_url_allowed(u) {
-                return false;
-            }
-            if viora_tab && u.as_str() != "about:blank" && !crate::viora_host::is_mount_url(u.as_str()) {
-                // Links that leave Viora open as ordinary tabs; the Viora view never loads other sites.
-                let app = na.clone();
-                let target = u.to_string();
-                tauri::async_runtime::spawn(async move { if create_tab(&app, &target).is_ok() { changed(&app); } });
                 return false;
             }
             // On Windows the address follows the committed document (SourceChanged).
@@ -644,7 +640,7 @@ fn ensure_native(app: &AppHandle, id: &str) -> Result<()> {
     #[cfg(windows)]
     install_browser_keys(app, &id)?;
     #[cfg(windows)]
-    install_navigation_diagnostics(app, &id, url.as_str(), viora_host)?;
+    install_navigation_diagnostics(app, &id, url.as_str())?;
     if let Some(view) = app.get_webview(&id) { view.set_zoom(zoom).map_err(|e| e.to_string())?; }
     if let Some(tab) = lock(&state)?.tabs.iter_mut().find(|t| t.id == id) { tab.deferred = false; }
     Ok(())
@@ -652,7 +648,7 @@ fn ensure_native(app: &AppHandle, id: &str) -> Result<()> {
 #[tauri::command]
 async fn tab_create(w: Webview, app: AppHandle, url: String) -> Result<()> {
     trusted(&w)?;
-    create_tab(&app, &url)
+    create_tab(&app, &url).map(|_| ())
 }
 /// Moves a tab to a new place in the strip.
 #[tauri::command]
@@ -677,31 +673,62 @@ fn window_drag(w: Webview, app: AppHandle, zoom: bool) -> Result<()> {
     if !zoom { return window.start_dragging().map_err(|e| e.to_string()); }
     if window.is_maximized().map_err(|e| e.to_string())? { window.unmaximize() } else { window.maximize() }.map_err(|e| e.to_string())
 }
+/// Minimizes the window from the shell's own window buttons on Windows.
 #[tauri::command]
-async fn tab_select(w: Webview, app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+fn window_minimize(w: Webview, app: AppHandle) -> Result<()> {
     trusted(&w)?;
+    app.get_window("main").ok_or("Main window unavailable")?.minimize().map_err(|e| e.to_string())
+}
+/// Places the Snap Layouts overlay over the shell's maximize button, given in the
+/// shell's CSS pixels. Zero width hides it. Other systems have no such overlay.
+#[tauri::command]
+fn window_controls_place(w: Webview, app: AppHandle, x: f64, y: f64, width: f64, height: f64) -> Result<()> {
+    trusted(&w)?;
+    if [x, y, width, height].iter().any(|n| !n.is_finite() || *n < 0. || *n > 20000.) { return Err("Invalid bounds".into()); }
+    #[cfg(windows)]
+    {
+        let window = app.get_window("main").ok_or("Main window unavailable")?;
+        let scale = window.scale_factor().map_err(|e| e.to_string())?;
+        let [x, y, width, height] = [x, y, width, height].map(|n| (n * scale).round() as i32);
+        window.run_on_main_thread(move || unsafe { crate::snap_layout::place(x, y, width, height) }).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    let _ = (app, x, y, width, height);
+    Ok(())
+}
+#[tauri::command]
+async fn tab_select(w: Webview, app: AppHandle, id: String) -> Result<()> {
+    trusted(&w)?;
+    select_tab(&app, &id)
+}
+fn select_tab(app: &AppHandle, id: &str) -> Result<()> {
     let visible = {
+        let state = app.state::<AppState>();
         let mut d = lock(&state)?;
         if !d.tabs.iter().any(|t| t.id == id) {
             return Err("Unknown tab".into());
         }
-        d.active = Some(id.clone());
+        d.active = Some(id.to_owned());
         d.bounds.4
     };
-    ensure_native(&app, &id)?;
-    save_session_later(&app);
-    select_native(&app, &id, visible)
+    ensure_native(app, id)?;
+    save_session_later(app);
+    select_native(app, id, visible)
 }
 #[tauri::command]
-async fn tab_close(w: Webview, app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+async fn tab_close(w: Webview, app: AppHandle, id: String) -> Result<()> {
     trusted(&w)?;
+    close_tab(&app, &id)
+}
+fn close_tab(app: &AppHandle, id: &str) -> Result<()> {
     if !id.starts_with("tab-") {
         return Err("Invalid tab".into());
     }
-    if let Some(v) = app.get_webview(&id) {
+    if let Some(v) = app.get_webview(id) {
         v.close().map_err(|e| e.to_string())?;
     }
     let (next, visible) = {
+        let state = app.state::<AppState>();
         let mut d = lock(&state)?;
         if let Some(tab) = d.tabs.iter().find(|t| t.id == id) {
             let url = tab.url.clone();
@@ -711,23 +738,26 @@ async fn tab_close(w: Webview, app: AppHandle, state: State<'_, AppState>, id: S
             }
         }
         d.tabs.retain(|t| t.id != id);
-        if d.active.as_deref() == Some(&id) {
+        if d.active.as_deref() == Some(id) {
             d.active = d.tabs.last().map(|t| t.id.clone());
         }
         (d.active.clone(), d.bounds.4)
     };
-    save_session_later(&app);
+    save_session_later(app);
     if let Some(id) = next {
-        ensure_native(&app, &id)?;
-        select_native(&app, &id, visible)?;
+        ensure_native(app, &id)?;
+        select_native(app, &id, visible)?;
     }
     Ok(())
 }
 #[tauri::command]
 async fn tab_navigate(w: Webview, app: AppHandle, id: String, url: String) -> Result<()> {
     trusted(&w)?;
-    let url = navigation_url(&url)?;
-    let exists = app.get_webview(&id);
+    navigate_tab(&app, &id, &url)
+}
+fn navigate_tab(app: &AppHandle, id: &str, url: &str) -> Result<()> {
+    let url = navigation_url(url)?;
+    let exists = app.get_webview(id);
     {
         let state = app.state::<AppState>();
         let mut d = lock(&state)?;
@@ -735,19 +765,30 @@ async fn tab_navigate(w: Webview, app: AppHandle, id: String, url: String) -> Re
         tab.url = url.to_string();
     }
     if let Some(view) = exists { view.navigate(url).map_err(|e| e.to_string())?; }
-    else { ensure_native(&app, &id)?; }
-    save_session_later(&app);
-    let visible = lock(&app.state::<AppState>())?.bounds.4;
-    select_native(&app, &id, visible)
+    else { ensure_native(app, id)?; }
+    save_session_later(app);
+    let (visible, active) = { let state = app.state::<AppState>(); let d = lock(&state)?; (d.bounds.4, d.active.clone()) };
+    // Only the tab in front is shown: a tab navigated in the background stays there.
+    if active.as_deref() == Some(id) { return select_native(app, id, visible); }
+    if let Some(view) = app.get_webview(id) { view.hide().map_err(|e| e.to_string())?; }
+    Ok(())
 }
 #[tauri::command]
 async fn tab_action(w: Webview, app: AppHandle, id: String, action: String) -> Result<()> {
     trusted(&w)?;
+    act_on_tab(&app, id, action).await
+}
+async fn act_on_tab(app: &AppHandle, id: String, action: String) -> Result<()> {
     if !id.starts_with("tab-") || !["back", "forward", "reload", "stop"].contains(&action.as_str())
     {
         return Err("Invalid action".into());
     }
-    if app.get_webview(&id).is_none() { ensure_native(&app, &id)?; }
+    if app.get_webview(&id).is_none() {
+        ensure_native(app, &id)?;
+        // A new view is drawn at once; one made for a tab in the background must not cover the tab in front.
+        let active = lock(&app.state::<AppState>())?.active.clone();
+        if active.as_deref() != Some(id.as_str()) { if let Some(view) = app.get_webview(&id) { view.hide().map_err(|e| e.to_string())?; } }
+    }
     let v = app.get_webview(&id).ok_or("No page loaded")?;
     if action == "reload" {
         return v.reload().map_err(|e| e.to_string());
@@ -1037,14 +1078,19 @@ fn browser_bounds(
     let y = y + native_top_inset(&app);
     let (tabs, active) = {
         let mut d = lock(&state)?;
+        // While a panel covers the page the page is only hidden: it keeps its place and
+        // size, so it stays laid out as the person left it (and as an agent reads it).
+        let (x, y, width, height) = if visible { (x, y, width, height) } else { (d.bounds.0, d.bounds.1, d.bounds.2, d.bounds.3) };
         if d.bounds == (x, y, width, height, visible) { return Ok(()); }
         d.bounds = (x, y, width, height, visible);
         (d.tabs.iter().map(|t| t.id.clone()).collect::<Vec<_>>(), d.active.clone())
     };
     for id in tabs {
         if let Some(v) = app.get_webview(&id) {
-            v.set_position(LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
-            v.set_size(LogicalSize::new(width.max(1.), height.max(1.))).map_err(|e| e.to_string())?;
+            if visible {
+                v.set_position(LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+                v.set_size(LogicalSize::new(width.max(1.), height.max(1.))).map_err(|e| e.to_string())?;
+            }
             let show = visible && active.as_deref() == Some(&id);
             if show { v.show() } else { v.hide() }.map_err(|e| e.to_string())?;
             memory_priority(&v, show);
@@ -1093,7 +1139,7 @@ async fn settings_update(w: Webview, app: AppHandle, state: State<'_, AppState>,
         { let _ = (enabled, app); return Err("Password saving is available on Windows only".into()); }
         #[cfg(windows)]
         {
-            // The shell and ordinary tabs share a profile; Viora uses a separate one.
+            // The shell and every tab share one engine profile.
             let (tx, rx) = tokio::sync::oneshot::channel();
             app.get_webview("main").ok_or("Shell unavailable")?.with_webview(move |native| {
                 use windows::core::Interface;
@@ -1460,87 +1506,12 @@ async fn media_delete(w: Webview, app: AppHandle, state: State<'_, AppState>, id
     changed(&app);
     Ok(())
 }
-const VIORA_PATH_KEY: &str = "viora_path";
-/// Only an existing program file is ever started.
-fn valid_viora(path: &std::path::Path) -> bool {
-    path.is_absolute() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && path.is_file()
-}
-/// Where Viora is normally found: shipped beside Labeeb, or installed for this user.
-fn viora_candidates() -> Vec<PathBuf> {
-    let mut found = vec![];
-    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)) {
-        found.push(dir.join("Viora").join("Viora.exe"));
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        for name in ["Viora", "FreeTube Premium"] { found.push(PathBuf::from(&local).join("Programs").join(name).join("Viora.exe")); }
-    }
-    found
-}
-/// Asks the user where Viora.exe is and remembers the answer. The path comes
-/// from the system file picker, never from the caller.
-async fn choose_viora(state: &AppState) -> Result<Option<PathBuf>> {
-    let Some(file) = rfd::AsyncFileDialog::new().set_title("Viora.exe").add_filter("Viora", &["exe"]).pick_file().await else { return Ok(None); };
-    let path = file.path().to_path_buf();
-    if !valid_viora(&path) { return Err("الملف المحدد ليس برنامجًا صالحًا".into()); }
-    lock(state)?.store.set_setting(VIORA_PATH_KEY, &path.to_string_lossy())?;
-    Ok(Some(path))
-}
-#[tauri::command]
-async fn viora_choose(w: Webview, app: AppHandle, state: State<'_, AppState>) -> Result<()> {
-    trusted(&w)?;
-    choose_viora(&state).await?;
-    changed(&app);
-    Ok(())
-}
-/// Starts the Viora desktop program, optionally on one YouTube video. The video
-/// address is rebuilt from its id, so nothing else can reach Viora's command line.
-#[tauri::command]
-async fn viora_open(w: Webview, app: AppHandle, state: State<'_, AppState>, url: Option<String>) -> Result<()> {
-    trusted(&w)?;
-    if !cfg!(windows) { return Err("Viora متاح حاليًا على Windows".into()); }
-    let video = match url { Some(url) => Some(crate::video::youtube_url(&url)?), None => None };
-    if state.viora.is_some() {
-        // Built in: show Viora in a tab, reusing its tab when one is already open.
-        let page = match &video {
-            Some(video) => format!("{}index.html#/watch/{}", crate::viora_host::MOUNT, video.rsplit('=').next().unwrap_or("")),
-            None => format!("{}index.html", crate::viora_host::MOUNT),
-        };
-        let existing = lock(&state)?.tabs.iter().find(|t| crate::viora_host::is_mount_url(&t.url)).map(|t| t.id.clone());
-        let Some(id) = existing else { create_tab(&app, &page)?; changed(&app); return Ok(()); };
-        let visible = {
-            let mut d = lock(&state)?;
-            d.active = Some(id.clone());
-            if video.is_some() { if let Some(tab) = d.tabs.iter_mut().find(|t| t.id == id) { tab.url = page.clone(); } }
-            d.bounds.4
-        };
-        match app.get_webview(&id) {
-            Some(view) if video.is_some() => view.navigate(page.parse().map_err(|_| "Invalid address")?).map_err(|e| e.to_string())?,
-            Some(_) => {}
-            None => ensure_native(&app, &id)?,
-        }
-        save_session_later(&app);
-        select_native(&app, &id, visible)?;
-        changed(&app);
-        return Ok(());
-    }
-    let saved = lock(&state)?.store.setting(VIORA_PATH_KEY).map(PathBuf::from);
-    let known = saved.into_iter().chain(viora_candidates()).find(|path| valid_viora(path));
-    let program = match known {
-        Some(path) => path,
-        None => { let chosen = choose_viora(&state).await?.ok_or("لم يُحدَّد مكان Viora")?; changed(&app); chosen }
-    };
-    let mut command = std::process::Command::new(&program);
-    if let Some(folder) = program.parent() { command.current_dir(folder); }
-    if let Some(video) = video { command.arg(video); }
-    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    command.spawn().map(|_| ()).map_err(|_| "تعذر تشغيل Viora؛ حدّد مكانه من الإعدادات".into())
-}
 /// Removes cookies, site storage and cache for every site. History and bookmarks are kept.
 #[tauri::command]
 async fn site_data_clear(w: Webview, app: AppHandle) -> Result<()> {
     trusted(&w)?;
-    let profile = app.state::<AppState>().viora_profile.clone();
-    crate::site_data::clear(&app, profile).await
+    let old_profile = app.path().app_data_dir().map_err(|e| e.to_string())?.join("viora-profile");
+    crate::site_data::clear(&app, old_profile).await
 }
 #[tauri::command]
 fn download_retry(w: Webview, app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
@@ -1735,17 +1706,74 @@ async fn media_open(w: Webview, state: State<'_, AppState>, id: String, folder: 
     tauri::async_runtime::spawn_blocking(move || video.library.open(&id, folder)).await.map_err(|_| "Cannot open media")?
 }
 #[tauri::command]
-fn video_start(w: Webview, app: AppHandle, state: State<'_, AppState>, url: String, quality: String, folder: Option<String>) -> Result<()> {
+async fn video_start(w: Webview, app: AppHandle, state: State<'_, AppState>, url: String, quality: String, folder: Option<String>) -> Result<()> {
     trusted(&w)?;
-    state.video.start(&url, &quality, folder)?;
+    let cookies = match crate::video::video_page_url(&url) { Ok(page) => site_cookies(&app, &page).await, Err(_) => None };
+    state.video.start(&url, &quality, folder, cookies)?;
     changed(&app);
     Ok(())
 }
+/// The cookies the browser would send to this address, as the text of a cookie file for
+/// the download engine: a video the person can watch signed in can then be downloaded.
+/// They go only to the engine, for this one download, and only for the video's own site.
+#[cfg(windows)]
+async fn site_cookies(app: &AppHandle, url: &str) -> Option<String> {
+    use webview2_com::{take_pwstr, GetCookiesCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_2};
+    use windows::core::{Interface, BOOL, HSTRING, PWSTR};
+    // Every tab shares one profile, so any tab's view can answer.
+    let ids: Vec<String> = lock(&app.state::<AppState>()).ok()?.tabs.iter().map(|t| t.id.clone()).collect();
+    let view = ids.iter().find_map(|id| app.get_webview(id))?;
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
+    let address = url.to_owned();
+    view.with_webview(move |native| unsafe {
+        let tx = Arc::new(Mutex::new(Some(tx)));
+        let done = tx.clone();
+        let handler = GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+            let mut lines = vec!["# Netscape HTTP Cookie File".to_owned()];
+            if let Some(list) = list {
+                let mut count = 0u32;
+                let _ = list.Count(&mut count);
+                for index in 0..count.min(300) {
+                    let Ok(cookie) = list.GetValueAtIndex(index) else { continue };
+                    let (mut name, mut value, mut domain, mut path) = (PWSTR::null(), PWSTR::null(), PWSTR::null(), PWSTR::null());
+                    if cookie.Name(&mut name).is_err() || cookie.Value(&mut value).is_err() || cookie.Domain(&mut domain).is_err() || cookie.Path(&mut path).is_err() { continue; }
+                    let (name, value, domain, path) = (take_pwstr(name), take_pwstr(value), take_pwstr(domain), take_pwstr(path));
+                    let (mut expires, mut secure, mut http_only) = (0f64, BOOL(0), BOOL(0));
+                    let _ = cookie.Expires(&mut expires);
+                    let _ = cookie.IsSecure(&mut secure);
+                    let _ = cookie.IsHttpOnly(&mut http_only);
+                    if let Some(line) = cookie_line(&name, &value, &domain, &path, expires, secure.as_bool(), http_only.as_bool()) { lines.push(line); }
+                }
+            }
+            if let Ok(mut slot) = done.lock() { if let Some(sender) = slot.take() { let _ = sender.send((lines.len() > 1).then(|| lines.join("\n") + "\n")); } }
+            Ok(())
+        }));
+        let asked = native.controller().CoreWebView2().and_then(|web| web.cast::<ICoreWebView2_2>()).and_then(|web| web.CookieManager())
+            .and_then(|manager| manager.GetCookies(&HSTRING::from(address), &handler));
+        if asked.is_err() { if let Ok(mut slot) = tx.lock() { if let Some(sender) = slot.take() { let _ = sender.send(None); } } }
+    }).ok()?;
+    tokio::time::timeout(Duration::from_secs(5), rx).await.ok()?.ok()?
+}
+#[cfg(not(windows))]
+async fn site_cookies(_app: &AppHandle, _url: &str) -> Option<String> { None }
+/// One line of a cookie file. Fields are separated by tabs, so a cookie carrying a tab
+/// or a line break cannot be written and is left out.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn cookie_line(name: &str, value: &str, domain: &str, path: &str, expires: f64, secure: bool, http_only: bool) -> Option<String> {
+    if name.is_empty() || domain.is_empty() || [name, value, domain, path].iter().any(|field| field.contains(['\t', '\n', '\r'])) { return None; }
+    let flag = |on: bool| if on { "TRUE" } else { "FALSE" };
+    let expiry = if expires.is_finite() && expires > 0. { expires as u64 } else { 0 };
+    Some(format!("{}{domain}\t{}\t{}\t{}\t{expiry}\t{name}\t{value}", if http_only { "#HttpOnly_" } else { "" }, flag(domain.starts_with('.')), if path.is_empty() { "/" } else { path }, flag(secure)))
+}
+/// What a page may offer for download: a YouTube video, a media file served directly over
+/// HTTPS, or the page of a video on another site (TikTok, Snapchat, …) for the download engine.
 fn video_source(input: &str) -> Result<(String, &'static str)> {
     if let Ok(url) = crate::video::youtube_url(input) { return Ok((url, "youtube")); }
     let url = navigation_url(input)?;
-    if url.scheme() != "https" || url.path().ends_with(".m3u8") || url.path().ends_with(".mpd") { return Err("Unsupported video source".into()); }
-    Ok((url.to_string(), "direct"))
+    if url.scheme() != "https" { return Err("Unsupported video source".into()); }
+    let path = url.path().to_ascii_lowercase();
+    if [".mp4", ".webm", ".ogv", ".mov", ".m4v"].iter().any(|ext| path.ends_with(ext)) { return Ok((url.to_string(), "direct")); }
+    Ok((crate::video::video_page_url(url.as_str())?, "page"))
 }
 #[tauri::command]
 fn video_direct(w: Webview, app: AppHandle, url: String) -> Result<()> {
@@ -1768,6 +1796,150 @@ async fn video_choose_folder(w: Webview) -> Result<Option<String>> {
     trusted(&w)?;
     Ok(rfd::AsyncFileDialog::new().pick_folder().await.map(|f| f.path().to_string_lossy().into_owned()))
 }
+/// Opens a link the system handed to Labeeb, as the default browser or through "open with".
+fn open_external(app: &AppHandle, url: &str) {
+    let Some(state) = app.try_state::<AppState>() else { return };
+    // Before the shell has drawn, the link waits for the first snapshot.
+    if state.restore_pending.load(Ordering::Relaxed) {
+        if let Ok(mut list) = state.pending_open.lock() { if list.len() < 8 { list.push(url.to_owned()); } }
+        return;
+    }
+    if create_tab(app, url).is_err() { return; }
+    let _ = app.emit_to("main", "browser-open-request", ());
+    changed(app);
+    if let Some(window) = app.get_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+#[tauri::command]
+async fn default_browser_set(w: Webview, app: AppHandle) -> Result<()> {
+    trusted(&w)?;
+    let result = crate::default_browser::choose();
+    changed(&app);
+    result
+}
+
+// The agent control channel. These are the only doors `agent.rs` has into the browser:
+// each one acts on a tab's web page and nothing else.
+pub(crate) fn agent_trace(app: &AppHandle, code: &'static str) {
+    if let Some(state) = app.try_state::<AppState>() { state.diagnostics.record("agent_channel", "", json!({"code":code})); }
+}
+pub(crate) fn agent_enabled(app: &AppHandle) -> bool {
+    lock(&app.state::<AppState>()).is_ok_and(|d| d.store.setting("agent-enabled").as_deref() == Some("true"))
+}
+pub(crate) fn agent_tabs(app: &AppHandle) -> Result<Value> {
+    let state = app.state::<AppState>();
+    let d = lock(&state)?;
+    Ok(json!(d.tabs.iter().map(|t| json!({"id":t.id,"title":t.title,"url":t.url,"active":d.active.as_deref()==Some(&t.id),"loading":t.loading})).collect::<Vec<_>>()))
+}
+pub(crate) fn agent_tab_info(app: &AppHandle, id: &str) -> Value {
+    let state = app.state::<AppState>();
+    let Ok(d) = lock(&state) else { return Value::Null };
+    d.tabs.iter().find(|t| t.id == id).map(|t| json!({"id":t.id,"title":t.title,"url":t.url,"active":d.active.as_deref()==Some(&t.id),"loading":t.loading})).unwrap_or(Value::Null)
+}
+/// True when the tab's page is the one on screen, not behind another tab or a panel.
+pub(crate) fn agent_tab_shown(app: &AppHandle, id: &str) -> bool {
+    lock(&app.state::<AppState>()).is_ok_and(|d| d.bounds.4 && d.active.as_deref() == Some(id))
+}
+/// Finds the tab an agent named: its id, the start of its id, or `active`. The tab
+/// then shows the agent mark.
+pub(crate) fn agent_tab(app: &AppHandle, name: &str) -> Result<String> {
+    let state = app.state::<AppState>();
+    let (id, fresh) = {
+        let mut d = lock(&state)?;
+        let id = match_tab(&d.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), d.active.as_deref(), name)?;
+        let now = now_ms();
+        let tab = d.tabs.iter_mut().find(|t| t.id == id).ok_or("Unknown tab")?;
+        let fresh = tab.agent_ms == 0 || now.saturating_sub(tab.agent_ms) >= AGENT_MARK_MS;
+        tab.agent_ms = now;
+        (id, fresh)
+    };
+    if fresh { changed(app); }
+    Ok(id)
+}
+fn match_tab(ids: &[&str], active: Option<&str>, name: &str) -> Result<String> {
+    let name = name.trim();
+    if name == "active" { return active.map(str::to_owned).ok_or_else(|| "No tab is open. Use open to open one.".into()); }
+    if let Some(exact) = ids.iter().find(|id| **id == name) { return Ok((*exact).to_owned()); }
+    let short = name.strip_prefix("tab-").unwrap_or(name);
+    let matches: Vec<&&str> = if short.len() < 4 { vec![] } else { ids.iter().filter(|id| id.strip_prefix("tab-").is_some_and(|rest| rest.starts_with(short))).collect() };
+    match matches.as_slice() {
+        [one] => Ok((**one).to_owned()),
+        [] => Err("Unknown tab. Run tabs to list the open tabs.".into()),
+        _ => Err("More than one tab starts with that. Give more of the id.".into()),
+    }
+}
+pub(crate) async fn agent_open(app: &AppHandle, url: &str) -> Result<String> {
+    let id = create_tab(app, url)?;
+    agent_tab(app, &id)?;
+    changed(app);
+    Ok(id)
+}
+pub(crate) async fn agent_navigate(app: &AppHandle, id: &str, url: &str) -> Result<()> {
+    navigate_tab(app, id, url)?;
+    changed(app);
+    Ok(())
+}
+pub(crate) async fn agent_action(app: &AppHandle, id: &str, action: &str) -> Result<()> {
+    act_on_tab(app, id.to_owned(), action.to_owned()).await
+}
+pub(crate) async fn agent_select(app: &AppHandle, id: &str) -> Result<()> {
+    select_tab(app, id)?;
+    changed(app);
+    Ok(())
+}
+pub(crate) async fn agent_close(app: &AppHandle, id: &str) -> Result<()> {
+    close_tab(app, id)?;
+    changed(app);
+    Ok(())
+}
+/// Turns the agent control channel on or off. Off also clears every agent mark.
+#[tauri::command]
+async fn agent_set_enabled(w: Webview, app: AppHandle, state: State<'_, AppState>, enabled: bool) -> Result<()> {
+    trusted(&w)?;
+    {
+        let mut d = lock(&state)?;
+        d.store.set_setting("agent-enabled", if enabled { "true" } else { "false" })?;
+        if !enabled { for tab in d.tabs.iter_mut() { tab.agent_ms = 0; } }
+    }
+    if enabled { crate::agent::start(&app); } else { crate::agent::stop(&app); }
+    changed(&app);
+    Ok(())
+}
+/// Saves the browsing skill where an agent host loads skills from. Returns the file's path.
+#[tauri::command]
+async fn agent_skill_install(w: Webview, app: AppHandle, target: String) -> Result<Option<String>> {
+    trusted(&w)?;
+    let folder = match target.as_str() {
+        "claude" => app.path().home_dir().map_err(|_| "Home folder unavailable")?.join(".claude").join("skills"),
+        "choose" => match rfd::AsyncFileDialog::new().pick_folder().await { Some(folder) => folder.path().to_path_buf(), None => return Ok(None) },
+        _ => return Err("Invalid target".into()),
+    }.join("labeeb-browser");
+    std::fs::create_dir_all(&folder).map_err(|_| "Could not create the skill folder")?;
+    let file = folder.join("SKILL.md");
+    std::fs::write(&file, crate::agent_cli::skill_file()).map_err(|_| "Could not write the skill file")?;
+    Ok(Some(file.to_string_lossy().into_owned()))
+}
+/// Chrome and Edge profiles on this device that have bookmarks or history to bring in.
+#[tauri::command]
+async fn browser_import_sources(w: Webview) -> Result<Vec<crate::browser_import::Source>> {
+    trusted(&w)?;
+    tauri::async_runtime::spawn_blocking(crate::browser_import::sources).await.map_err(|_| "Could not look for other browsers".into())
+}
+/// Copies bookmarks and history from one Chrome or Edge profile into Labeeb's own
+/// store, on the user's explicit request. Returns how many of each were new.
+#[tauri::command]
+async fn browser_import_run(w: Webview, app: AppHandle, state: State<'_, AppState>, source: String, bookmarks: bool, history: bool) -> Result<(usize, usize)> {
+    trusted(&w)?;
+    if !bookmarks && !history { return Err("Nothing was chosen to import".into()); }
+    let scratch = app.path().app_local_data_dir().map_err(|_| "Data folder unavailable")?.join("import");
+    let read = tauri::async_runtime::spawn_blocking(move || crate::browser_import::read(&source, bookmarks, history, &scratch))
+        .await.map_err(|_| "The import did not finish")??;
+    let added = lock(&state)?.store.import(&read.bookmarks, &read.history)?;
+    changed(&app);
+    Ok(added)
+}
 /// One running copy owns the profile and the session; a second launch only
 /// brings the existing window forward.
 #[cfg(windows)]
@@ -1776,7 +1948,7 @@ fn another_instance_running() -> bool {
         UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE}}};
     unsafe {
         // The handle is intentionally kept open for the life of the process.
-        let created = CreateMutexW(None, false, w!("Local\\app.labeeb.browser.single-instance"));
+        let created = CreateMutexW(None, false, &windows::core::HSTRING::from(concat!("Local\\", env!("LABEEB_IDENTIFIER"), ".single-instance")));
         if created.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(window) = FindWindowW(None, w!("لبيب | Labeeb")) {
                 let _ = ShowWindow(window, SW_RESTORE);
@@ -1788,50 +1960,48 @@ fn another_instance_running() -> bool {
     false
 }
 pub fn run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `labeeb-browser agent ...` is the command an AI agent runs; it talks to the
+    // running browser and never opens a window of its own.
+    if args.first().map(String::as_str) == Some("agent") { std::process::exit(crate::agent_cli::run(&args[1..])); }
+    if args.iter().any(|a| a == "--unregister-browser") { crate::default_browser::unregister(); return; }
     #[cfg(windows)]
-    if !cfg!(debug_assertions) && another_instance_running() { return; }
+    if !cfg!(debug_assertions) && another_instance_running() {
+        // A link opened while Labeeb is running goes to the running copy.
+        if let Some(url) = crate::default_browser::launch_url(&args) { crate::default_browser::forward(&url); }
+        return;
+    }
     tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(crate::password_vault::VaultLocation::new(dir.join("password-vault.sqlite")));
             app.manage(crate::password_browser::PasswordBrowser::default());
+            app.manage(crate::agent::Channel::default());
             let store = Store::open(&dir.join("browser.sqlite")).map_err(std::io::Error::other)?;
             if store.setting("vault-save").is_none() {
                 let enabled = store.setting("password-save").as_deref()==Some("true");
                 store.set_setting("vault-save", if enabled {"true"} else {"false"}).map_err(std::io::Error::other)?;
             }
-            // Viora's interface is a separate program's files, looked for beside Labeeb.
-            let mut viora_folders = vec![];
-            if let Some(folder) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|p| p.join("viora"))) { viora_folders.push(folder); }
-            if let Ok(resources) = app.path().resource_dir() { viora_folders.push(resources.join("viora")); }
-            viora_folders.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("viora-tauri"));
-            let viora = crate::viora_host::locate_root(&viora_folders)
-                .and_then(|root| crate::viora_host::VioraHost::open(root, &dir.join("viora.sqlite")).ok())
-                .map(Arc::new);
-            // The Viora mount is served by WebView2 request interception, which exists only on
-            // Windows. Elsewhere the mount address would reach the real YouTube site instead.
-            #[cfg(not(windows))]
-            let viora: Option<Arc<crate::viora_host::VioraHost>> = { drop(viora); None };
-            #[cfg_attr(windows, allow(unused_mut))]
+            // Viora was removed from Labeeb. Its tabs used an address inside youtube.com that
+            // no longer exists, so a saved session must not reopen them.
             let mut session = store.session();
-            #[cfg(not(windows))]
-            {
-                let active_url = session.tabs.get(session.active).map(|t| t.url.clone());
-                session.tabs.retain(|t| !crate::viora_host::is_mount_url(&t.url));
-                session.active = active_url.and_then(|u| session.tabs.iter().position(|t| t.url == u)).unwrap_or(0);
-            }
+            let active_url = session.tabs.get(session.active).map(|t| t.url.clone());
+            session.tabs.retain(|t| !t.url.starts_with(crate::site_data::LEGACY_VIORA_MOUNT));
+            session.active = active_url.and_then(|u| session.tabs.iter().position(|t| t.url == u)).unwrap_or(0);
             let tabs: Vec<Tab> = session.tabs.into_iter().map(|t| Tab {
                 id: format!("tab-{}", uuid::Uuid::new_v4()), title:t.title, url:t.url, zoom:t.zoom,
-                loading:false, deferred:true, navigation_id:None,
+                loading:false, deferred:true, navigation_id:None, agent_ms:0,
             }).collect();
             let active = tabs.get(session.active).map(|t| t.id.clone());
+            let agent_on = store.setting("agent-enabled").as_deref() == Some("true");
             app.manage(AppState {
                 video: crate::video::VideoManager::new(dir.join("video-tools"), app.path().download_dir()?.join("Labeeb")),
                 ai_configured: AtomicBool::new(crate::ai_provider::Connection::load(&store).and_then(|c| key_entry(&c)).and_then(|e| e.get_password().map_err(|_| "unavailable".into())).is_ok()),
                 restore_pending: AtomicBool::new(true),
                 session_save_pending: AtomicBool::new(false),
                 last_popup_ms: std::sync::atomic::AtomicU64::new(0),
+                pending_open: Mutex::new(crate::default_browser::launch_url(&std::env::args().skip(1).collect::<Vec<_>>()).into_iter().collect()),
                 diagnostics: Arc::new(crate::diagnostics::Diagnostics::new(dir.join("navigation-events.jsonl"))),
                 data: Mutex::new(Data {
                     store,
@@ -1841,10 +2011,8 @@ pub fn run() {
                     downloads: vec![],
                     cancels: HashMap::new(),
                     accelerated: HashMap::new(),
-                    bounds: (0., 112., 1000., 600., true),
+                    bounds: (0., 91., 1320., 769., true),
                 }),
-                viora,
-                viora_profile: dir.join("viora-profile"),
                 favicons: crate::favicon::Favicons::new(dir.join("favicons")),
             });
             let shell = tauri::WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
@@ -1855,6 +2023,11 @@ pub fn run() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
                 .traffic_light_position(LogicalPosition::new(16., 20.));
+            // On Windows the tab strip is the title bar too: the system frame is removed and
+            // the shell draws the window buttons. Tauri keeps the shadow, rounded corners
+            // and resize edges of an undecorated window.
+            #[cfg(windows)]
+            let shell = shell.decorations(false);
             shell
                 .title("لبيب | Labeeb")
                 .inner_size(1320., 860.)
@@ -1867,6 +2040,12 @@ pub fn run() {
                             && u.port() == Some(1420))
                 })
                 .build()?;
+            if agent_on { crate::agent::start(app.handle()); }
+            #[cfg(windows)]
+            {
+                let opener = app.handle().clone();
+                crate::default_browser::listen(move |url| open_external(&opener, &url));
+            }
             #[cfg(windows)]
             if let Some(main) = app.get_webview("main") {
                 main.with_webview(|native| unsafe {
@@ -1874,6 +2053,23 @@ pub fn run() {
                     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
                     if let Ok(settings) = native.controller().CoreWebView2().and_then(|w|w.Settings()).and_then(|s|s.cast::<ICoreWebView2Settings4>()) { let _=settings.SetIsPasswordAutosaveEnabled(false); }
                 })?;
+            }
+            #[cfg(windows)]
+            if let Some(window) = app.get_window("main") {
+                let hwnd = window.hwnd()?.0 as isize;
+                let hover = app.handle().clone();
+                window.run_on_main_thread(move || unsafe {
+                    crate::snap_layout::install(hwnd, Box::new(move |on| { let _ = hover.emit_to("main", "window-max-hover", on); }));
+                })?;
+                // The maximize button shows maximize or restore; tell the shell when that changes.
+                let app = app.handle().clone();
+                let was = std::sync::atomic::AtomicBool::new(window.is_maximized().unwrap_or(false));
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Resized(_) = event {
+                        let now = app.get_window("main").and_then(|w| w.is_maximized().ok()).unwrap_or(false);
+                        if was.swap(now, Ordering::Relaxed) != now { changed(&app); }
+                    }
+                });
             }
             Ok(())
         })
@@ -1896,8 +2092,6 @@ pub fn run() {
             download_open,
             download_delete,
             media_delete,
-            viora_open,
-            viora_choose,
             site_data_clear,
             video_start,
             video_direct,
@@ -1920,24 +2114,40 @@ pub fn run() {
             bookmark_remove,
             bookmark_unstar,
             history_clear,
+            browser_import_sources,
+            browser_import_run,
             download_cancel,
             settings_update,
             window_fullscreen_toggle,
             window_drag,
             window_close,
+            window_minimize,
+            window_controls_place,
             tab_move,
             favicon,
             ai_key_save,
             ai_key_delete,
             ai_ask, ai_cancel,
             page_context,
-
             reader_export,
+            default_browser_set,
+            agent_set_enabled,
+            agent_skill_install,
         ])
+        // Returning from the system's settings is when the default browser may have changed.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Focused(true)) { crate::default_browser::refresh(); changed(window.app_handle()); }
+        })
         .build(tauri::generate_context!())
         .expect("Failed to initialize Labeeb")
         .run(|app, event| {
+            // macOS hands over links this way, at launch and while running.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                for url in urls { if crate::default_browser::launch_url(&[url.to_string()]).is_some() { open_external(app, url.as_str()); } }
+            }
             if matches!(event, tauri::RunEvent::Exit) {
+                crate::agent::stop(app);
                 if let Some(state) = app.try_state::<AppState>() {
                     state.video.stop();
                     if let Ok(d) = lock(&state) { let _ = d.store.save_session(&session_of(&d)); }
@@ -1950,8 +2160,20 @@ pub fn run() {
 mod navigation_tests {
     use super::*;
     #[test]
+    fn an_agent_names_a_tab_by_id_by_its_start_or_as_active() {
+        let ids = ["tab-11112222-aaaa", "tab-11113333-bbbb", "tab-9999aaaa-cccc"];
+        assert_eq!(match_tab(&ids, Some("tab-9999aaaa-cccc"), "active").unwrap(), "tab-9999aaaa-cccc");
+        assert_eq!(match_tab(&ids, None, "tab-11112222-aaaa").unwrap(), "tab-11112222-aaaa");
+        assert_eq!(match_tab(&ids, None, "9999").unwrap(), "tab-9999aaaa-cccc");
+        assert_eq!(match_tab(&ids, None, "tab-11113").unwrap(), "tab-11113333-bbbb");
+        assert!(match_tab(&ids, None, "1111").is_err(), "two tabs start with it");
+        assert!(match_tab(&ids, None, "999").is_err(), "too short to name a tab");
+        assert!(match_tab(&ids, None, "active").is_err());
+        for refused in ["main", "", "tab-", "password"] { assert!(match_tab(&ids, Some("tab-9999aaaa-cccc"), refused).is_err(), "{refused}"); }
+    }
+    #[test]
     fn stale_completion_cannot_finish_new_navigation_or_record_history() {
-        let mut tab = Tab {id:"tab-test".into(),title:"new".into(),url:"https://example.org".into(),loading:true,zoom:1.0,deferred:false,navigation_id:Some(2)};
+        let mut tab = Tab {id:"tab-test".into(),title:"new".into(),url:"https://example.org".into(),loading:true,zoom:1.0,deferred:false,navigation_id:Some(2),agent_ms:0};
         assert!(tab.complete_navigation(1, true).is_none());
         assert!(tab.loading);
         assert!(tab.complete_navigation(2, false).is_none());
@@ -1961,10 +2183,20 @@ mod navigation_tests {
         assert!(!tab.loading);
     }
     #[test]
+    fn cookies_for_the_download_engine_are_written_one_per_line() {
+        assert_eq!(cookie_line("sid", "abc", ".tiktok.com", "/", 1900000000.7, true, true).unwrap(), "#HttpOnly_.tiktok.com\tTRUE\t/\tTRUE\t1900000000\tsid\tabc");
+        assert_eq!(cookie_line("a", "", "www.example.com", "", -1., false, false).unwrap(), "www.example.com\tFALSE\t/\tFALSE\t0\ta\t");
+        for (name, value) in [("", "x"), ("a", "x\ty"), ("a\nb", "x")] { assert!(cookie_line(name, value, "example.com", "/", 0., false, false).is_none()); }
+    }
+    #[test]
     fn video_offer_sources_are_constrained() {
+        assert_eq!(video_source("https://www.tiktok.com/@someone/photo/7712061184387616020?is_from_webapp=1").unwrap().0, "https://www.tiktok.com/@someone/video/7712061184387616020");
         assert_eq!(video_source("https://youtu.be/jNQXAC9IVRw").unwrap().1, "youtube");
         assert_eq!(video_source("https://example.org/movie.webm").unwrap().1, "direct");
-        for url in ["file:///movie.mp4", "javascript:alert(1)", "https://user:pass@example.org/a.mp4", "https://example.org/live.m3u8"] {
+        // Any other public page is handed to the downloader, which knows the video sites.
+        assert_eq!(video_source("https://www.tiktok.com/@someone/video/7300000000000000000").unwrap().1, "page");
+        assert_eq!(video_source("https://example.org/live.m3u8").unwrap().1, "page");
+        for url in ["file:///movie.mp4", "javascript:alert(1)", "https://user:pass@example.org/a.mp4", "http://example.org/watch", "https://192.168.1.10/video"] {
             assert!(video_source(url).is_err());
         }
     }

@@ -335,7 +335,8 @@ export default function App() {
   };
   return (
     <div className={`app-shell ${immersive ? "immersive" : ""}${overlay ? " window-buttons" : ""}${windowControls && !snapshot.fullscreen ? " window-controls-shown" : ""}`} dir={m.locale === "ar" ? "rtl" : "ltr"}>
-      <header className="titlebar" hidden={immersive} onMouseDown={dragWindow}>
+      {/* The tab bar keeps one arrangement in every language: mark, tabs, then the window buttons on the right. */}
+      <header className="titlebar" dir="ltr" hidden={immersive} onMouseDown={dragWindow}>
         {/* macOS hides its window buttons in full screen, so the shell draws them there. */}
         {overlay && snapshot.fullscreen && <div className="own-window-buttons" dir="ltr">
           <button type="button" className="close" title={t("closeWindow")} aria-label={t("closeWindow")} onClick={() => void command("window_close").catch(() => {})}/>
@@ -346,7 +347,7 @@ export default function App() {
           <img src={labeebMark} alt="" width={24} height={24} draggable={false} />
         </span>
         <TabStrip tabs={snapshot.tabs} activeId={snapshot.activeTabId} locale={m.locale} t={t} onSelect={selectTab} onClose={closeTab} onMove={moveTab} onNew={newTab} showingBrowser={m.section === "browser"}/>
-        {windowControls && <WindowControls maximized={!!snapshot.maximized} hidden={immersive || !!snapshot.fullscreen} rtl={m.locale === "ar"} t={t}/>}
+        {windowControls && <WindowControls maximized={!!snapshot.maximized} hidden={immersive || !!snapshot.fullscreen} t={t}/>}
       </header>
       <div className="toolbar" hidden={immersive}>
         {activeTab?.loading && m.section === "browser" && <span className="load-line" aria-hidden="true"/>}

@@ -58,7 +58,7 @@ const en = {
   secure: "Your privacy starts on your device",
   secureDetail: "With Labeeb, your browsing data is stored entirely on your device, keeping you in control.",
   agentCard: "A skill that links Labeeb to AI models",
-  agentCardDetail: "Give Claude and other AI agents Labeeb’s browsing skill: they open pages, read them, click and fill forms for you, using the sites you are signed in to.",
+  agentCardDetail: "Give Claude, Codex and other AI agents Labeeb’s browsing skill: they open pages, read them, click and fill forms for you, using the sites you are signed in to.",
   agentCardAction: "Set up the skill",
   importCard: "Import from Chrome and Edge",
   importCardDetail: "Move your bookmarks and browsing history from Google Chrome or Microsoft Edge in one click and carry on where you left off.",
@@ -213,7 +213,7 @@ const ar: Record<keyof typeof en, string> = {
   secureDetail:
     "مع لبيب، تبقى بيانات تصفحك محفوظة محليًا بالكامل على جهازك، لتظل تحت سيطرتك.",
   agentCard: "مهارة تربط لبيب بنماذج الذكاء الاصطناعي",
-  agentCardDetail: "أعطِ Claude وغيره من الوكلاء الأذكياء مهارة التصفح بلبيب: يفتحون الصفحات ويقرؤونها ويضغطون ويملؤون النماذج عنك، بالمواقع التي سجّلت دخولك فيها.",
+  agentCardDetail: "أعطِ Claude و Codex وغيرهما من الوكلاء الأذكياء مهارة التصفح بلبيب: يفتحون الصفحات ويقرؤونها ويضغطون ويملؤون النماذج عنك، بالمواقع التي سجّلت دخولك فيها.",
   agentCardAction: "إعداد المهارة",
   importCard: "استيراد بياناتك من Chrome و Edge",
   importCardDetail: "انقل مفضلتك وسجل تصفحك من Google Chrome أو Microsoft Edge بضغطة واحدة، وأكمل من حيث توقفت.",

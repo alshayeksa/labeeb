@@ -70,7 +70,7 @@ export default memo(function TabStrip({tabs,activeId,locale,t,onSelect,onClose,o
     const from = items.findIndex(item => item.dataset.tab === id);
     if (from < 0) return;
     const boxes = items.map(item => item.getBoundingClientRect());
-    const own = boxes[from], startX = event.clientX, forward = locale === "ar" ? -1 : 1;
+    const own = boxes[from], startX = event.clientX, forward = 1;
     const low = Math.min(...boxes.map(box => box.left)) - own.left, high = Math.max(...boxes.map(box => box.right)) - own.right;
     const element = event.currentTarget, pointer = event.pointerId;
     let current: Drag | null = null;
@@ -107,7 +107,7 @@ export default memo(function TabStrip({tabs,activeId,locale,t,onSelect,onClose,o
   const shiftOf = (index: number, id: string) => {
     if (!drag) return 0;
     if (id === drag.id) return drag.dx;
-    const forward = locale === "ar" ? -1 : 1;
+    const forward = 1;
     if (index > drag.from && index <= drag.to) return -drag.width * forward;
     if (index < drag.from && index >= drag.to) return drag.width * forward;
     return 0;
@@ -127,7 +127,7 @@ export default memo(function TabStrip({tabs,activeId,locale,t,onSelect,onClose,o
       return;
     }
     if(event.altKey || event.ctrlKey || event.metaKey) return;
-    const direction=locale === "ar" ? -1 : 1;
+    const direction=1;
     let next:number;
     if(event.key === "ArrowRight")next=(index+direction+buttons.length)%buttons.length;
     else if(event.key === "ArrowLeft")next=(index-direction+buttons.length)%buttons.length;

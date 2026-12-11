@@ -19,6 +19,12 @@ Run `{{COMMAND}} tabs`. If it answers that control is off, ask the user to open
 Labeeb, go to Settings, and turn on "Allow AI agents to control Labeeb". You cannot
 turn it on yourself, and the user can turn it off at any moment.
 
+If you run commands in a sandbox (Codex does by default), this command must run
+outside it: it talks to the user's running browser over a private local channel
+that a sandboxed process is not allowed to open. Request approval to run
+`{{COMMAND}}` without the sandbox. If it answers that access was denied, that is
+the cause; do not ask the user to change Labeeb's settings for it.
+
 ## Commands
 
 | Command | What it does |

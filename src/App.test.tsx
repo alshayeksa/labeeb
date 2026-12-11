@@ -319,6 +319,8 @@ describe("desktop shell", () => {
     expect(mocks.command).toHaveBeenCalledWith("agent_set_enabled", {enabled:true});
     await userEvent.click(screen.getByRole("button", {name:"تثبيت المهارة في Claude"}));
     await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("agent_skill_install", {target:"claude"}));
+    await userEvent.click(screen.getByRole("button", {name:"تثبيت المهارة في Codex"}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("agent_skill_install", {target:"codex"}));
     expect(await screen.findByText(/حُفظت مهارة التصفح في/)).toBeInTheDocument();
   });
   it("switches languages from the tools strip and removes the closed assistant column", async () => {

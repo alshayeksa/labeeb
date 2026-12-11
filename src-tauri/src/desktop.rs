@@ -1913,6 +1913,8 @@ async fn agent_skill_install(w: Webview, app: AppHandle, target: String) -> Resu
     trusted(&w)?;
     let folder = match target.as_str() {
         "claude" => app.path().home_dir().map_err(|_| "Home folder unavailable")?.join(".claude").join("skills"),
+        // Codex reads a user's own skills from `$HOME/.agents/skills`.
+        "codex" => app.path().home_dir().map_err(|_| "Home folder unavailable")?.join(".agents").join("skills"),
         "choose" => match rfd::AsyncFileDialog::new().pick_folder().await { Some(folder) => folder.path().to_path_buf(), None => return Ok(None) },
         _ => return Err("Invalid target".into()),
     }.join("labeeb-browser");

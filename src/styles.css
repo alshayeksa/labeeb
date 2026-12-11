@@ -1579,6 +1579,8 @@ svg {
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, Tajawal, sans-serif;
 }
 :root[dir="ltr"] button, :root[dir="ltr"] input, :root[dir="ltr"] select, :root[dir="ltr"] textarea { font-family: inherit; }
+/* The window buttons are glyphs of the system icon font, so they keep it in English too. */
+:root .window-controls button { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets", sans-serif; }
 
 
 [dir="ltr"] .tab button span { letter-spacing: 0; }

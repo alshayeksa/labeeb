@@ -14,7 +14,7 @@ The macOS builds are signed with a Developer ID certificate, notarized by Apple 
 
 Arabic-first Windows/macOS desktop browser using Tauri 2, React, TypeScript, Rust and local Tajawal fonts. The language switch is beside the logo.
 
-Daily browsing uses native WebView2/WKWebView. The application includes an AI chat assistant and media downloads. It can import bookmarks and browsing history from Google Chrome and Microsoft Edge, be chosen as the system's default browser, and, when the person turns it on in Settings, an AI agent such as Claude Code can drive it through an installable browsing skill.
+Daily browsing uses native WebView2/WKWebView. The application includes an AI chat assistant and media downloads. It can import bookmarks and browsing history from Google Chrome and Microsoft Edge, be chosen as the system's default browser, and, when the person turns it on in Settings, an AI agent such as Claude Code or OpenAI's Codex can drive it through an installable browsing skill (Settings installs it to `~/.claude/skills` for Claude or `~/.agents/skills` for Codex).
 
 This source implementation is under verification, **not a certified production-ready release**. A frontend build is not an installer. The build and verification records distinguish actual results from pending platform gates.
 

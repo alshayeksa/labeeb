@@ -12,7 +12,7 @@ it.each(["ar", "en"] as const)("navigates tabs in %s without activating on arrow
   render(<TabStrip tabs={["a","b","c"].map(id=>({id,title:id,url:`https://${id}.test`}))} activeId="b" locale={locale} t={key=>translate(locale,key)} onSelect={onSelect} onClose={onClose} onNew={()=>{}} showingBrowser />);
   const tabs=screen.getAllByRole("tab");
   tabs[1].focus(); fireEvent.keyDown(tabs[1],{key:"ArrowRight"});
-  expect(tabs[locale==="ar" ? 0 : 2]).toHaveFocus();
+  expect(tabs[2]).toHaveFocus();
   expect(onSelect).not.toHaveBeenCalled();
   fireEvent.keyDown(document.activeElement!,{key:"Home"}); expect(tabs[0]).toHaveFocus();
   fireEvent.keyDown(tabs[0],{key:"End"}); expect(tabs[2]).toHaveFocus();
@@ -43,17 +43,17 @@ it.each(["en", "ar"] as const)("drags a tab past its neighbours to reorder it in
   const onMove=vi.fn(), onSelect=vi.fn();
   const {container} = render(<TabStrip tabs={["a","b","c"].map(id=>({id,title:id,url:`https://${id}.test`}))} activeId="a" locale={locale} t={key=>translate(locale,key)} onSelect={onSelect} onClose={()=>{}} onMove={onMove} onNew={()=>{}} showingBrowser />);
   const items = [...container.querySelectorAll<HTMLElement>(".tab")];
-  // Three 100px tabs laid out in reading order: left to right in English, right to left in Arabic.
-  items.forEach((item, index) => { const left = locale === "ar" ? 200 - index * 100 : index * 100;
+  // Three 100px tabs laid out left to right: the strip keeps that order in Arabic too.
+  items.forEach((item, index) => { const left = index * 100;
     item.getBoundingClientRect = () => ({left, right:left+100, width:100, top:0, bottom:32, height:32, x:left, y:0, toJSON(){}}); });
-  const start = locale === "ar" ? 250 : 50, end = locale === "ar" ? 20 : 280;
+  const start = 50, end = 280;
   pointer(items[0], "pointerdown", {button:0, clientX:start, pointerId:1});
   pointer(window, "pointermove", {clientX:start + (end > start ? 3 : -3)});
   expect(container.querySelector(".tab-strip")).not.toHaveClass("reordering");
   pointer(window, "pointermove", {clientX:end});
   expect(container.querySelector(".tab-strip")).toHaveClass("reordering");
   expect(items[0]).toHaveClass("moving");
-  expect(items[1].style.transform).toBe(`translateX(${locale === "ar" ? 100 : -100}px)`);
+  expect(items[1].style.transform).toBe("translateX(-100px)");
   pointer(window, "pointerup", {clientX:end});
   fireEvent.click(items[0].querySelector("button")!);
   expect(onMove).toHaveBeenCalledWith("a", 2);

@@ -3,18 +3,18 @@ import { listen } from "@tauri-apps/api/event";
 import { command } from "./bridge";
 import type { TranslationKey } from "./i18n";
 
-interface Props { maximized: boolean; hidden: boolean; rtl: boolean; t: (key: TranslationKey) => string }
+interface Props { maximized: boolean; hidden: boolean; t: (key: TranslationKey) => string }
 
 /**
  * Minimize, maximize and close for the frameless Windows window, drawn with the
- * system's own icon font. They follow the text direction, so close sits at the
- * outer edge: on the left in Arabic and on the right in English, as Windows does.
+ * system's own icon font. They stay at the right edge with close outermost in every
+ * language, because the tab bar keeps one arrangement.
  *
  * Windows shows Snap Layouts only over a native window, so a transparent one is laid
  * over the maximize button: it receives the pointer there, reports hover back here and
  * toggles maximize itself.
  */
-export default function WindowControls({ maximized, hidden, rtl, t }: Props) {
+export default function WindowControls({ maximized, hidden, t }: Props) {
   const maximize = useRef<HTMLButtonElement>(null);
   const [hover, setHover] = useState(false);
   useLayoutEffect(() => {
@@ -36,7 +36,7 @@ export default function WindowControls({ maximized, hidden, rtl, t }: Props) {
     window.addEventListener("resize", place);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener("resize", place);
       void command("window_controls_place", none).catch(() => {}); };
-  }, [hidden, rtl]);
+  }, [hidden]);
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined;
     void listen<boolean>("window-max-hover", ({ payload }) => setHover(payload))

@@ -103,9 +103,18 @@ fn fail(message: &str) -> i32 {
     1
 }
 
+/// Shown when the system refuses access: the agent's host is running this command in a
+/// sandbox, which cannot see the user's files or reach the user's own programs.
+const BLOCKED: &str = "Labeeb could not be reached because this command was denied access, which happens when it runs inside a sandbox. Run it outside the sandbox: ask the user to approve this command, or to allow it in the agent's permission settings.";
+
+/// Tells "nothing is listening" apart from "this process is not allowed to look".
+fn unreachable(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::PermissionDenied { BLOCKED.into() } else { OFF.into() }
+}
+
 fn request(body: &Value) -> Result<Value, String> {
     let file = data_dir().ok_or(OFF)?.join(CHANNEL_FILE);
-    let channel: Value = serde_json::from_str(&std::fs::read_to_string(file).map_err(|_| OFF)?).map_err(|_| OFF)?;
+    let channel: Value = serde_json::from_str(&std::fs::read_to_string(file).map_err(|e| unreachable(&e))?).map_err(|_| OFF)?;
     let (endpoint, token) = (channel["endpoint"].as_str().ok_or(OFF)?, channel["token"].as_str().ok_or(OFF)?);
     let mut body = body.clone();
     body["token"] = json!(token);
@@ -123,7 +132,7 @@ fn connect(endpoint: &str) -> Result<std::fs::File, String> {
         match std::fs::OpenOptions::new().read(true).write(true).open(endpoint) {
             Ok(pipe) => return Ok(pipe),
             Err(error) if error.raw_os_error() == Some(231) => std::thread::sleep(std::time::Duration::from_millis(50)),
-            Err(_) => break,
+            Err(error) => return Err(unreachable(&error)),
         }
     }
     Err(OFF.into())
@@ -131,12 +140,19 @@ fn connect(endpoint: &str) -> Result<std::fs::File, String> {
 
 #[cfg(unix)]
 fn connect(endpoint: &str) -> Result<std::os::unix::net::UnixStream, String> {
-    std::os::unix::net::UnixStream::connect(endpoint).map_err(|_| OFF.into())
+    std::os::unix::net::UnixStream::connect(endpoint).map_err(|e| unreachable(&e))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_denied_connection_is_reported_as_a_sandbox_not_as_control_being_off() {
+        assert_eq!(unreachable(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)), BLOCKED);
+        assert_eq!(unreachable(&std::io::Error::from(std::io::ErrorKind::NotFound)), OFF);
+        assert!(guide().contains("outside it"));
+    }
 
     #[test]
     fn the_guide_names_the_real_command_and_is_complete() {

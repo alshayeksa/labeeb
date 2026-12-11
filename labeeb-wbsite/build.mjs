@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 const out = new URL('./dist/', import.meta.url);
 await mkdir(new URL('en/', out), {recursive:true});
 await cp(new URL('./assets/', import.meta.url), new URL('assets/',out),{recursive:true});
-const MAC_VERSION='0.1.54', REPO='https://github.com/alshayeksa/labeeb';
+const MAC_VERSION='0.1.56', REPO='https://github.com/alshayeksa/labeeb';
 // iPhone: always the Saudi App Store page in Arabic, from both language versions of the site.
 const APP_STORE='https://apps.apple.com/sa/app/labeeb-%D9%84%D8%A8%D9%8A%D8%A8/id6837645517';
 const macFiles={arm:`Labeeb_${MAC_VERSION}_aarch64.dmg`,intel:`Labeeb_${MAC_VERSION}_x64.dmg`};

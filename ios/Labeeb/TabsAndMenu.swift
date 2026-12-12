@@ -201,8 +201,11 @@ struct MenuSheet: View {
             VStack(spacing: 14) {
                 HStack(spacing: 8) {
                     quick(t("assistant"), "sparkles", tint: Palette.accent) { act(.assistant) }
-                    quick(t("back"), "chevron.backward", enabled: page) { run { if let tab { model.goBack(tab) } } }
-                    quick(t("forward"), "chevron.forward", enabled: tab.map(model.canGoForward) ?? false) { run { if let tab { model.goForward(tab) } } }
+                    quick(t("new_tab"), "plus") { run { model.select(model.newTab(private: tab?.isPrivate ?? false)) } }
+                    quick(t("find_short"), "doc.text.magnifyingglass", enabled: page) {
+                        act(.dismiss)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { tab?.webView?.findInteraction?.presentFindNavigator(showingReplace: false) }
+                    }
                     quick(t(saved ? "saved" : "save"), saved ? "star.fill" : "star", enabled: web) { run { if let tab { model.toggleBookmark(tab) } } }
                     quick(t("share"), "square.and.arrow.up", enabled: web) {
                         act(.dismiss)
@@ -222,10 +225,6 @@ struct MenuSheet: View {
                     row(t("bookmarks"), "star") { act(.library(0)) }
                     row(t("history"), "clock") { act(.library(1)) }
                     row(t("downloads"), "arrow.down.to.line") { act(.library(2)) }
-                    row(t("find_in_page"), "doc.text.magnifyingglass", enabled: page) {
-                        act(.dismiss)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { tab?.webView?.findInteraction?.presentFindNavigator(showingReplace: false) }
-                    }
                     row(t("settings"), "slider.horizontal.3") { act(.settings) }
                     row(t("about"), "info.circle", last: true) { act(.about) }
                 }

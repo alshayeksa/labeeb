@@ -307,18 +307,38 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
+            android:paddingStart="8dp"
             android:paddingTop="8dp"
-            android:paddingEnd="12dp"
+            android:paddingEnd="8dp"
             android:paddingBottom="12dp">
 
-            <ImageButton
-                android:id="@+id/menuBtn"
-                style="@style/IconBtn"
-                android:layout_width="52dp"
+            <!-- Back and forward sit in their own capsule at the leading edge, one tap away. -->
+            <LinearLayout
+                android:id="@+id/navGroup"
+                android:layout_width="wrap_content"
                 android:layout_height="56dp"
-                android:contentDescription="@string/menu"
-                android:src="@drawable/ic_menu" />
+                android:background="@drawable/bg_pill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp">
+
+                <ImageButton
+                    android:id="@+id/backBtn"
+                    style="@style/IconBtn"
+                    android:layout_width="38dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/back"
+                    android:src="@drawable/ic_arrow_left" />
+
+                <ImageButton
+                    android:id="@+id/forwardBtn"
+                    style="@style/IconBtn"
+                    android:layout_width="38dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/forward"
+                    android:src="@drawable/ic_arrow_right" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -329,18 +349,18 @@
                 android:background="@drawable/bg_pill"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp">
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
 
                 <ImageButton
                     android:id="@+id/startBtn"
-                    android:layout_width="44dp"
+                    android:layout_width="38dp"
                     android:layout_height="44dp"
                     android:background="?selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/address_hint"
+                    android:contentDescription="@string/menu"
                     android:scaleType="center"
-                    android:src="@drawable/ic_search"
-                    app:tint="@color/muted" />
+                    android:src="@drawable/ic_menu"
+                    app:tint="@color/text" />
 
                 <EditText
                     android:id="@+id/address"
@@ -354,8 +374,8 @@
                     android:hint="@string/address_hint"
                     android:imeOptions="actionGo|flagNoExtractUi"
                     android:inputType="text|textNoSuggestions"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
                     android:selectAllOnFocus="true"
                     android:singleLine="true"
                     android:textColor="@color/text"
@@ -364,7 +384,7 @@
                 <ImageButton
                     android:id="@+id/endBtn"
                     style="@style/IconBtn"
-                    android:layout_width="44dp"
+                    android:layout_width="38dp"
                     android:layout_height="44dp"
                     android:contentDescription="@string/voice_search"
                     android:src="@drawable/ic_mic"
@@ -373,7 +393,7 @@
 
             <FrameLayout
                 android:id="@+id/tabsBtn"
-                android:layout_width="52dp"
+                android:layout_width="46dp"
                 android:layout_height="56dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:clickable="true"

@@ -198,27 +198,81 @@ struct BrowserView: View {
                     Button(t("cancel")) { endEditing() }
                         .font(.body)
                 } else {
-                    Button { panel = .menu } label: {
-                        Image(systemName: "line.3.horizontal").font(.title3.weight(.medium)).frame(width: 44, height: 46)
-                    }
-                    .accessibilityLabel(t("menu"))
+                    navButtons
                     pill
                     Button { openTabs() } label: {
                         Text(num(tabCount))
                             .font(.footnote.weight(.bold))
                             .frame(width: 26, height: 26)
                             .overlay(RoundedRectangle(cornerRadius: 7).stroke(lineWidth: 1.8))
-                            .frame(width: 44, height: 46)
+                            .frame(width: 40, height: 46)
                     }
                     .accessibilityLabel(t("tabs") + " " + num(tabCount))
                 }
             }
             .foregroundStyle(Palette.text)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.top, 8)
             .padding(.bottom, 6)
         }
         .background(Palette.canvas.opacity(0.96))
+    }
+
+    /// Back and forward in their own capsule at the leading edge, one tap away. They dim rather than
+    /// disappear, so the bar keeps its shape. Holding one lists the tab's pages in that direction.
+    private var navButtons: some View {
+        let tab = model.current
+        let page = tab.map { !$0.home } ?? false
+        let list = page ? tab?.webView?.backForwardList : nil
+        // Reading these keeps the lists fresh: they change with every navigation.
+        _ = tab?.url; _ = tab?.canGoBack
+        return HStack(spacing: 0) {
+            navButton("chevron.backward", t("back"), enabled: page, items: (list?.backList ?? []).reversed(), home: true) {
+                if let tab { model.goBack(tab) }
+            }
+            navButton("chevron.forward", t("forward"), enabled: tab.map(model.canGoForward) ?? false, items: list?.forwardList ?? [], home: false) {
+                if let tab { model.goForward(tab) }
+            }
+        }
+        .padding(.horizontal, 2)
+        .frame(height: 46)
+        .background(Palette.surface, in: Capsule())
+    }
+
+    private func navButton(_ icon: String, _ label: String, enabled: Bool, items: [WKBackForwardListItem], home: Bool, action: @escaping () -> Void) -> some View {
+        Menu {
+            ForEach(items, id: \.self) { item in
+                Button(item.title?.isEmpty == false ? item.title! : Web.host(item.url.absoluteString)) {
+                    model.current?.webView?.go(to: item)
+                }
+            }
+            // The first page of a tab goes back to home, so home closes the list of earlier pages.
+            if home {
+                Button { model.current?.home = true } label: { Label(t("home_tab"), systemImage: "house") }
+            }
+        } label: {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 36, height: 46)
+                .contentShape(Rectangle())
+        } primaryAction: {
+            action()
+        }
+        .tint(Palette.text)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(label)
+    }
+
+    /// The menu opens from the head of the address pill, on home and on a page alike.
+    private var menuButton: some View {
+        Button { panel = .menu } label: {
+            Image(systemName: "line.3.horizontal").font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+                .frame(width: 32, height: 40)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(t("menu"))
     }
 
     private var tabCount: Int {
@@ -227,7 +281,7 @@ struct BrowserView: View {
     }
 
     private var pill: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: editing ? 6 : 4) {
             if editing {
                 Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
                 TextField(t("address_hint"), text: $address)
@@ -246,14 +300,18 @@ struct BrowserView: View {
                         .accessibilityLabel(t("clear"))
                 }
             } else if let tab = model.current, !tab.home {
+                menuButton
                 Spacer(minLength: 0)
                 // A lock marks an encrypted connection; a warning marks plain HTTP.
                 Image(systemName: tab.url.hasPrefix("https://") ? "lock.fill" : "exclamationmark.triangle.fill")
                     .font(.caption2)
                     .foregroundStyle(tab.url.hasPrefix("https://") ? Palette.accent : Palette.warn)
                     .accessibilityLabel(tab.url.hasPrefix("https://") ? "" : t("not_secure"))
+                // A host too long for the pill loses its beginning, keeping the site's own name in view.
                 Text(Web.host(tab.url).isEmpty ? tab.url : Web.host(tab.url))
                     .lineLimit(1)
+                    .truncationMode(.head)
+                    .minimumScaleFactor(0.85)
                     .environment(\.layoutDirection, .leftToRight)
                 Spacer(minLength: 0)
                 Button {
@@ -264,13 +322,13 @@ struct BrowserView: View {
                 }
                 .accessibilityLabel(t(tab.loading ? "stop" : "reload"))
             } else {
-                Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
-                Text(t("address_hint")).foregroundStyle(Palette.muted)
+                menuButton
+                Text(t("address_hint")).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
             }
         }
         .font(.callout)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, editing ? 14 : 6)
         .frame(height: 46)
         .frame(maxWidth: .infinity)
         .background(Palette.surface, in: Capsule())

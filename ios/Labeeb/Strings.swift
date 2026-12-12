@@ -55,6 +55,7 @@ enum Strings {
         "history": ("السجل", "History"),
         "downloads": ("التنزيلات", "Downloads"),
         "find_in_page": ("بحث في الصفحة", "Find in page"),
+        "find_short": ("بحث هنا", "Find"),
         "settings": ("الإعدادات", "Settings"),
         "about": ("عن لبيب", "About Labeeb"),
         "desktop_site": ("نسخة سطح المكتب", "Desktop site"),

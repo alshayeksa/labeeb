@@ -35,18 +35,18 @@
                 app:drawableTopCompat="@drawable/ic_spark" />
 
             <TextView
-                android:id="@+id/mBack"
+                android:id="@+id/mNewTab"
                 style="@style/QuickBtn"
                 android:layout_marginStart="8dp"
-                android:text="@string/back"
-                app:drawableTopCompat="@drawable/ic_back" />
+                android:text="@string/new_tab"
+                app:drawableTopCompat="@drawable/ic_plus" />
 
             <TextView
-                android:id="@+id/mForward"
+                android:id="@+id/mFind"
                 style="@style/QuickBtn"
                 android:layout_marginStart="8dp"
-                android:text="@string/forward"
-                app:drawableTopCompat="@drawable/ic_forward" />
+                android:text="@string/find_short"
+                app:drawableTopCompat="@drawable/ic_find" />
 
             <TextView
                 android:id="@+id/mSave"
@@ -138,12 +138,6 @@
                 style="@style/MenuRow"
                 android:text="@string/downloads"
                 app:drawableStartCompat="@drawable/ic_download" />
-
-            <TextView
-                android:id="@+id/mFind"
-                style="@style/MenuRow"
-                android:text="@string/find_in_page"
-                app:drawableStartCompat="@drawable/ic_find" />
 
             <TextView
                 android:id="@+id/mSettings"

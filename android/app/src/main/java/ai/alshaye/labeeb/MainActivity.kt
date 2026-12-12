@@ -109,6 +109,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var address: EditText
     private lateinit var endBtn: ImageButton
     private lateinit var startBtn: ImageButton
+    private lateinit var navGroup: View
+    private lateinit var backBtn: ImageButton
+    private lateinit var forwardBtn: ImageButton
     private lateinit var miniBar: TextView
     private lateinit var barLine: View
     private lateinit var fillBar: TextView
@@ -197,6 +200,9 @@ class MainActivity : AppCompatActivity() {
         address = findViewById(R.id.address)
         endBtn = findViewById(R.id.endBtn)
         startBtn = findViewById(R.id.startBtn)
+        navGroup = findViewById(R.id.navGroup)
+        backBtn = findViewById(R.id.backBtn)
+        forwardBtn = findViewById(R.id.forwardBtn)
         miniBar = findViewById(R.id.miniBar)
         barLine = findViewById(R.id.barLine)
         fillBar = findViewById(R.id.fillBar)
@@ -560,11 +566,49 @@ class MainActivity : AppCompatActivity() {
         } else w.goForward()
     }
 
+    /** A long press on Back or Forward lists the tab's pages in that direction, nearest first. */
+    private fun showPageHistory(t: Tab, forward: Boolean) {
+        val w = t.web ?: return
+        val list = w.copyBackForwardList()
+        val steps = if (forward) (1 until list.size - list.currentIndex).toList() else (1..list.currentIndex).toList()
+        val rows = steps.map {
+            val item = list.getItemAtIndex(list.currentIndex + if (forward) it else -it)
+            Sheets.Row(item.title?.takeIf { title -> title.isNotBlank() } ?: Urls.host(item.url).ifEmpty { item.url }, R.drawable.ic_globe)
+        }.toMutableList()
+        // The first page of a tab goes back to home, so home closes the list of earlier pages.
+        if (!forward) rows.add(Sheets.Row(getString(R.string.home_tab), R.drawable.ic_browser))
+        if (rows.isEmpty()) return
+        Sheets.list(this, R.drawable.ic_clock, getString(if (forward) R.string.pages_forward else R.string.pages_back), null, rows) { i ->
+            when {
+                i >= steps.size -> {
+                    t.home = true
+                    select(t)
+                }
+                else -> w.goBackOrForward(if (forward) steps[i] else -steps[i])
+            }
+        }
+    }
+
     // ---- Bottom bar ----
 
     private fun setupBar() {
-        findViewById<View>(R.id.menuBtn).setOnClickListener { showMenu() }
-        startBtn.setOnClickListener { if (address.hasFocus()) submitAddress() else address.requestFocus() }
+        // The pill's leading button opens the menu; while the address is being edited it searches or goes.
+        startBtn.setOnClickListener {
+            when {
+                !address.hasFocus() -> showMenu()
+                address.text.isNotEmpty() -> submitAddress()
+            }
+        }
+        backBtn.setOnClickListener { current?.let { if (!it.home) goBack(it) } }
+        forwardBtn.setOnClickListener { current?.let { if (canGoForward(it)) goForward(it) } }
+        backBtn.setOnLongClickListener {
+            current?.let { if (!it.home) showPageHistory(it, false) }
+            true
+        }
+        forwardBtn.setOnLongClickListener {
+            current?.let { if (!it.home && canGoForward(it)) showPageHistory(it, true) }
+            true
+        }
         miniBar.setOnClickListener { setBarHidden(false) }
         setupTabSwipe()
         tabsBtn.setOnClickListener { showTabs() }
@@ -576,6 +620,10 @@ class MainActivity : AppCompatActivity() {
                 t.loading -> t.web?.stopLoading()
                 else -> t.web?.reload()
             }
+        }
+        // The pill changes width when the arrows step aside; the host is then fitted again.
+        address.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft && !address.hasFocus()) address.post { updateBar() }
         }
         suggestions.adapter = suggestAdapter
         suggestions.setOnItemClickListener { _, _, position, _ ->
@@ -635,7 +683,10 @@ class MainActivity : AppCompatActivity() {
                 val mark = ContextCompat.getDrawable(this, if (secure) R.drawable.ic_lock else R.drawable.ic_warning)!!.mutate()
                 mark.setTint(ContextCompat.getColor(this, if (secure) R.color.accent else R.color.warn))
                 mark.setBounds(0, 0, dp(15), dp(15))
-                val text = SpannableString("\u200E   $host")
+                // A host too long for the pill loses its beginning, keeping the site's own name in view.
+                val room = address.width - address.paddingStart - address.paddingEnd - dp(26)
+                val shown = if (room > 0) android.text.TextUtils.ellipsize(host, address.paint, room.toFloat(), android.text.TextUtils.TruncateAt.START) else host
+                val text = SpannableString("\u200E   $shown")
                 text.setSpan(ImageSpan(mark, ImageSpan.ALIGN_BASELINE), 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 address.setText(text)
             }
@@ -646,16 +697,25 @@ class MainActivity : AppCompatActivity() {
         endBtn.contentDescription = getString(if (typing) R.string.clear else if (mic) R.string.voice_search else if (t.loading) R.string.stop else R.string.reload)
         // While typing, the leading button becomes the "go" arrow, where people look for it.
         val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        // Back points toward the reading start: right in Arabic, left in English. The arrows dim
+        // rather than disappear, so the bar keeps its shape; they step aside while an address is typed.
+        navGroup.visibility = if (focused) View.GONE else View.VISIBLE
+        backBtn.setImageResource(if (rtl) R.drawable.ic_arrow_right else R.drawable.ic_arrow_left)
+        forwardBtn.setImageResource(if (rtl) R.drawable.ic_arrow_left else R.drawable.ic_arrow_right)
+        for ((button, on) in listOf(backBtn to !t.home, forwardBtn to canGoForward(t))) {
+            button.isEnabled = on
+            button.alpha = if (on) 1f else 0.35f
+        }
         if (typing) {
             startBtn.setImageResource(if (rtl) R.drawable.ic_arrow_left else R.drawable.ic_arrow_right)
             startBtn.setBackgroundResource(R.drawable.bg_accent_circle)
             startBtn.setColorFilter(ContextCompat.getColor(this, R.color.on_accent))
             startBtn.contentDescription = getString(R.string.go)
         } else {
-            startBtn.setImageResource(R.drawable.ic_search)
+            startBtn.setImageResource(if (focused) R.drawable.ic_search else R.drawable.ic_menu)
             startBtn.background = null
-            startBtn.setColorFilter(ContextCompat.getColor(this, R.color.muted))
-            startBtn.contentDescription = getString(R.string.address_hint)
+            startBtn.setColorFilter(ContextCompat.getColor(this, if (focused) R.color.muted else R.color.text))
+            startBtn.contentDescription = getString(if (focused) R.string.address_hint else R.string.menu)
         }
         miniBar.text = if (t.home) "" else Urls.host(t.url)
         if (fillFor != null && (fillFor !== t || t.home || focused)) hideFill()
@@ -1151,13 +1211,8 @@ class MainActivity : AppCompatActivity() {
             v.findViewById<View>(boxId).isSelected = on
         }
 
-        // Back points toward the reading start: right in Arabic, left in English.
-        val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        v.findViewById<TextView>(R.id.mBack).setCompoundDrawablesRelativeWithIntrinsicBounds(0, if (rtl) R.drawable.ic_arrow_right else R.drawable.ic_arrow_left, 0, 0)
-        v.findViewById<TextView>(R.id.mForward).setCompoundDrawablesRelativeWithIntrinsicBounds(0, if (rtl) R.drawable.ic_arrow_left else R.drawable.ic_arrow_right, 0, 0)
         action(R.id.mAssistant) { showAssistant() }
-        action(R.id.mBack, page) { goBack(t) }
-        action(R.id.mForward, canGoForward(t)) { goForward(t) }
+        action(R.id.mNewTab) { select(newTab(t.private)) }
         val saved = web && store.isBookmarked(t.url)
         v.findViewById<TextView>(R.id.mSave).setText(if (saved) R.string.saved else R.string.save)
         action(R.id.mSave, web) {

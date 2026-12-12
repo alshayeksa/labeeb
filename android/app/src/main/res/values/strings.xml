@@ -34,6 +34,9 @@
     <string name="history">السجل</string>
     <string name="downloads">التنزيلات</string>
     <string name="find_in_page">بحث في الصفحة</string>
+    <string name="find_short">بحث هنا</string>
+    <string name="pages_back">الصفحات السابقة</string>
+    <string name="pages_forward">الصفحات التالية</string>
     <string name="settings">الإعدادات</string>
     <string name="dark_theme">مظهر داكن</string>
     <string name="desktop_site">نسخة سطح المكتب</string>

@@ -1,6 +1,7 @@
 import XCTest
 
 final class BrowserUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
     private func launch(_ language: String = "en", theme: String = "light") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-language", language, "-theme", theme]

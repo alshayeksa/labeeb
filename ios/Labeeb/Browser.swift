@@ -606,6 +606,7 @@ extension BrowserModel: WKNavigationDelegate {
             tab.needsReload = false
             tab.navigation = webView.reload()
         } else {
+            tab.needsReload = false
             tab.loadError = t("page_process_ended")
             barHidden = false
         }

@@ -43,11 +43,17 @@ final class BrowserTests: XCTestCase {
     func testFailureEndsRefreshAndRetryRecovers() async throws {
         let tab = browser.newTab(private: false)
         browser.select(tab)
+        browser.navigate(tab, to: base + "/page")
+        try await waitUntil { tab.title == "Labeeb test page" && !tab.loading }
         browser.navigate(tab, to: "http://127.0.0.1:1/unreachable")
         tab.webView?.scrollView.refreshControl?.beginRefreshing()
         try await waitUntil { tab.loadError != nil }
         XCTAssertFalse(tab.loading)
         XCTAssertFalse(tab.webView!.scrollView.refreshControl!.isRefreshing)
+        XCTAssertEqual(tab.url, "http://127.0.0.1:1/unreachable")
+        browser.reload(tab)
+        try await waitUntil { tab.loadError != nil }
+        XCTAssertEqual(tab.url, "http://127.0.0.1:1/unreachable", "Retry must not reload the previously committed page")
         browser.navigate(tab, to: base + "/page")
         try await waitUntil { tab.title == "Labeeb test page" && !tab.loading }
         XCTAssertNil(tab.loadError)
@@ -91,6 +97,23 @@ final class BrowserTests: XCTestCase {
         XCTAssertTrue(browser.tabs.isEmpty)
         XCTAssertNil(browser.current)
         XCTAssertTrue(group.allSatisfy { $0.webView == nil })
+    }
+
+    func testRepeatedForegroundProcessTerminationRequiresManualRetry() async throws {
+        let tab = browser.newTab(private: false)
+        browser.select(tab)
+        browser.navigate(tab, to: base + "/page")
+        try await waitUntil { tab.title == "Labeeb test page" && !tab.loading }
+        XCTAssertEqual(UIApplication.shared.applicationState, .active)
+        browser.webViewWebContentProcessDidTerminate(tab.webView!)
+        try await waitUntil { !tab.loading }
+        XCTAssertEqual(tab.recoveryAttempts, 1)
+        browser.webViewWebContentProcessDidTerminate(tab.webView!)
+        XCTAssertNotNil(tab.loadError)
+        XCTAssertFalse(tab.needsReload, "Returning to the app must not restart a repeated crash loop")
+        browser.reload(tab)
+        try await waitUntil { !tab.loading }
+        XCTAssertNil(tab.loadError)
     }
 
     private func cookies(_ store: WKHTTPCookieStore) async -> [HTTPCookie] {

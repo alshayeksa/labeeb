@@ -78,6 +78,7 @@ struct BrowserView: View {
     @State private var address = ""
     @State private var suggestions: [Entry] = []
     @State private var chooseAccount = false
+    @State private var staged = false
     @Environment(\.layoutDirection) private var direction
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -517,6 +518,8 @@ struct BrowserView: View {
 
     /// The build launches the app once per screen with `-shot <name>` and photographs it.
     private func stage() {
+        guard !staged else { return }
+        staged = true
         let args = ProcessInfo.processInfo.arguments
         #if DEBUG
         if args.contains("-ui-testing") {

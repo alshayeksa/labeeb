@@ -81,6 +81,14 @@ export default function SettingsPanel({ model: m, theme }: { model: BrowserModel
         </div>
         <p className="field-hint">{ar ? "يُستخدم عند كتابة عبارة بحث في شريط العنوان بدل رابط." : "Used when you type a search phrase in the address bar instead of a link."}</p>
       </section>
+      {m.snapshot.settings.adBlockingSupported && <section className="settings-card">
+        <div className="setting-title"><ShieldCheck size={20}/><h2>{ar ? "مانع الإعلانات" : "Ad blocking"}</h2></div>
+        <p>{ar ? "يحجب طلبات نطاقات إعلانية معروفة بقائمة محلية خفيفة. لا يحجب جميع الإعلانات، بما فيها إعلانات الفيديو المدمجة. أعد تحميل الصفحة بعد تغيير الخيار." : "Blocks known advertising domains using a lightweight local list. Does not block every ad, including embedded video ads. Reload the page after changing this setting."}</p>
+        <button type="button" className="button" role="switch" aria-label={ar ? "مانع الإعلانات" : "Ad blocking"} aria-checked={!!m.snapshot.settings.adBlocking} disabled={m.busy || !m.isNative}
+          onClick={() => void m.run("settings_update", {locale:m.locale, adBlocking:!m.snapshot.settings.adBlocking})}>
+          {m.snapshot.settings.adBlocking ? (ar ? "مفعّل" : "Enabled") : (ar ? "غير مفعّل" : "Disabled")}
+        </button>
+      </section>}
       <BrowserIntegration model={m}/>
       {m.snapshot.settings.passwordSaveSupported && <section className="settings-card">
         <div className="setting-title"><KeyRound size={20}/><h2>{ar ? "كلمات مرور المواقع" : "Website passwords"}</h2></div>

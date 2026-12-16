@@ -89,6 +89,8 @@
       svg.append(path); return svg;
     };
     const scan = () => {
+      scanTimer = undefined;
+      if (document.hidden) return;
       for (const [video, button] of entries) if (!video.isConnected) { resize.unobserve(video); button.remove(); entries.delete(video); }
       for (const video of document.querySelectorAll('video')) {
         if (entries.has(video) || entries.size >= 40) continue;
@@ -106,12 +108,16 @@
       schedule();
     };
     new MutationObserver(records => {
+      if (document.hidden) return;
       if (records.every(r => r.target === host)) return;
-      clearTimeout(scanTimer); scanTimer = setTimeout(scan, 180);
+      if (scanTimer === undefined) scanTimer = setTimeout(scan, 180);
     }).observe(document.documentElement, {childList:true, subtree:true});
     document.addEventListener('loadedmetadata', schedule, true);
     document.addEventListener('play', schedule, true);
-    document.addEventListener('visibilitychange', schedule);
+    document.addEventListener('visibilitychange', () => {
+      clearTimeout(scanTimer); scanTimer = undefined;
+      if (!document.hidden) scan();
+    });
     document.addEventListener('yt-navigate-finish', scan);
     window.addEventListener('popstate', scan);
     window.addEventListener('hashchange', schedule);

@@ -1,6 +1,6 @@
 [package]
 name = "labeeb-browser"
-version = "0.1.56"
+version = "0.1.57"
 edition = "2021"
 license = "Apache-2.0"
 default-run = "labeeb-browser"
@@ -36,10 +36,9 @@ base64 = "0.22"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 rfd = "0.15"
 zeroize = "1"
+tempfile = "3"
 tauri = { version = "2.12.5", features = ["unstable"], optional = true }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"], optional = true }
-[dev-dependencies]
-tempfile = "3"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 

@@ -24,6 +24,7 @@ fn channel_file(app: &AppHandle) -> Option<PathBuf> { app.path().app_data_dir().
 
 /// Starts listening. Any earlier listener is replaced, with a new token.
 pub fn start(app: &AppHandle) {
+    if crate::desktop::is_private(app) { return; }
     stop(app);
     let server = app.clone();
     let task = tauri::async_runtime::spawn(async move {
@@ -35,6 +36,7 @@ pub fn start(app: &AppHandle) {
 
 /// Stops listening and forgets the token. Requests already running finish on their own.
 pub fn stop(app: &AppHandle) {
+    if crate::desktop::is_private(app) { return; }
     if let Ok(mut slot) = app.state::<Channel>().task.lock() { if let Some(task) = slot.take() { task.abort(); } }
     if let Some(file) = channel_file(app) { let _ = std::fs::remove_file(file); }
     #[cfg(unix)]

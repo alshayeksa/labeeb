@@ -299,13 +299,13 @@ pub fn configure_pages(app: &AppHandle, enabled: bool) {
 
 #[tauri::command]
 pub fn password_offer_dismiss(w: Webview, app: AppHandle, id: String) -> Result<()> {
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     app.state::<PasswordBrowser>().discard(&id);
     Ok(())
 }
 #[tauri::command]
 pub async fn password_offer_save(w: Webview, app: AppHandle, id: String, ar: bool) -> Result<()> {
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     let proposal = app.state::<PasswordBrowser>().take(&id)?;
     if !crate::desktop::password_enabled(&app)
         || !crate::desktop::password_active(&app, &proposal.tab)
@@ -370,7 +370,7 @@ async fn discover_login(app: AppHandle, tab: String, url: String) {
 }
 #[tauri::command]
 pub async fn password_fill_choices(w: Webview, app: AppHandle, tab: String) -> Result<FillChoices> {
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     if !crate::desktop::password_active(&app, &tab) {
         return Err("VAULT_PAGE_CHANGED".into());
     }
@@ -405,7 +405,7 @@ pub async fn password_fill(
     ar: bool,
     automatic: Option<bool>,
 ) -> Result<()> {
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     #[cfg(windows)]
     {
         let origin = password_vault::origin(&url)?;

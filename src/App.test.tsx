@@ -34,6 +34,131 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("desktop shell", () => {
+  it("opens a private window from More tools and Ctrl+Shift+N", async () => {
+    mocks.native.mockReturnValue(true);
+    render(<App/>);
+    await userEvent.click(screen.getByRole("button", {name:"أدوات إضافية"}));
+    await userEvent.click(screen.getByRole("button", {name:"نافذة خفية جديدة"}));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("private_window_open", undefined));
+    await waitFor(() => expect(screen.getByRole("button", {name:"نافذة خفية جديدة"})).toBeEnabled());
+    mocks.command.mockClear();
+    fireEvent.keyDown(document, {key:"N",ctrlKey:true,shiftKey:true});
+    expect(mocks.command).toHaveBeenCalledWith("private_window_open", undefined);
+  });
+  it("marks a private window and explains what stays on the device", async () => {
+    mocks.native.mockReturnValue(true);
+    state.privateWindow = true;
+    state.settings.passwordSaveSupported = true;
+    render(<App/>);
+    expect(await screen.findByRole("heading", {name:"أنت تتصفح في الوضع الخفي"})).toBeVisible();
+    expect(screen.getByText("تصفح خفي")).toBeVisible();
+    expect(screen.getByText(/الملفات التي تنزّلها تبقى على الجهاز/)).toBeVisible();
+    for (const name of ["السجل", "المفضلة", "الإعدادات", "المساعد الذكي", "تعبئة من خزنة لبيب"]) {
+      expect(screen.queryByRole("button", {name})).not.toBeInTheDocument();
+    }
+    fireEvent.keyDown(document, {key:"d",ctrlKey:true});
+    fireEvent.keyDown(document, {key:"t",ctrlKey:true,shiftKey:true});
+    expect(mocks.command.mock.calls.some(([name]) => name === "bookmark_add" || name === "tab_reopen")).toBe(false);
+    await userEvent.click(screen.getByRole("button", {name:"علامة تبويب جديدة"}));
+    expect(mocks.command).toHaveBeenCalledWith("tab_create", {url:"about:blank"});
+  });
+  it("uses an isolated download list without the persistent media library in private windows", async () => {
+    mocks.native.mockReturnValue(true);
+    state.privateWindow = true;
+    state.settings.locale = "en";
+    render(<App/>);
+    await screen.findByRole("heading", {name:"You’re browsing privately"});
+    await userEvent.click(screen.getByRole("button", {name:"Downloads"}));
+    expect(screen.getByText(/Downloaded files stay on your device/)).toBeVisible();
+    expect(screen.queryByText("Add a download link")).not.toBeInTheDocument();
+    expect(mocks.command.mock.calls.some(([name]) => name === "media_list")).toBe(false);
+  });
+  it("selects the whole address on the first click and permits editing on the next", async () => {
+    mocks.native.mockReturnValue(true);
+    state.activeTabId = "tab-address";
+    state.tabs = [{id:"tab-address",title:"Page",url:"https://example.org/a?b=c"}];
+    render(<App/>);
+    const address = screen.getByRole("combobox") as HTMLInputElement;
+    await waitFor(() => expect(address).toHaveValue(state.tabs[0].url));
+    await userEvent.click(address);
+    expect([address.selectionStart, address.selectionEnd]).toEqual([0, address.value.length]);
+    // An already-focused address must allow positioning the caret.
+    fireEvent.mouseDown(address, {button:0});
+    address.setSelectionRange(8, 8);
+    fireEvent.mouseUp(address, {button:0});
+    expect([address.selectionStart, address.selectionEnd]).toEqual([8, 8]);
+    // Native child webviews can take focus without changing activeElement here.
+    fireEvent.blur(window);
+    fireEvent.mouseDown(address, {button:0});
+    address.setSelectionRange(5, 5);
+    fireEvent.mouseUp(address, {button:0});
+    expect([address.selectionStart, address.selectionEnd]).toEqual([0, address.value.length]);
+    await userEvent.click(screen.getByRole("button", {name:"إعادة التحميل"}));
+    await userEvent.click(address);
+    await userEvent.keyboard("example.net");
+    expect(address).toHaveValue("example.net");
+  });
+  it.each([
+    [{key:"r",ctrlKey:true}, "reload"],
+    [{key:"F5"}, "reload"],
+    [{key:"r",ctrlKey:true,shiftKey:true}, "reload-hard"],
+    [{key:"F5",ctrlKey:true}, "reload-hard"],
+    [{key:"F5",shiftKey:true}, "reload-hard"],
+  ])("routes reload shortcut %j to %s", async (key, action) => {
+    mocks.native.mockReturnValue(true);
+    state.activeTabId = "tab-reload";
+    state.tabs = [{id:"tab-reload",title:"Page",url:"https://example.org"}];
+    render(<App/>);
+    await screen.findByRole("tab", {name:"Page"});
+    fireEvent.keyDown(document, key);
+    expect(mocks.command).toHaveBeenCalledWith("tab_action", {id:"tab-reload",action});
+  });
+  it("offers hard reload while the page is still loading", async () => {
+    mocks.native.mockReturnValue(true);
+    state.activeTabId = "tab-reload";
+    state.tabs = [{id:"tab-reload",title:"Page",url:"https://example.org",loading:true}];
+    render(<App/>);
+    await userEvent.click(screen.getByRole("button", {name:"أدوات إضافية"}));
+    await userEvent.click(screen.getByRole("button", {name:"تحديث كامل"}));
+    expect(mocks.command).toHaveBeenCalledWith("tab_action", {id:"tab-reload",action:"reload-hard"});
+  });
+  it("uses native history availability and keeps stop enabled during loading", async () => {
+    mocks.native.mockReturnValue(true);
+    state.activeTabId = "tab-history";
+    state.tabs = [{id:"tab-history",title:"Page",url:"https://example.org",loading:true,canGoBack:false,canGoForward:true}];
+    render(<App/>);
+    await waitFor(() => expect(screen.getByRole("button", {name:"إيقاف"})).toBeEnabled());
+    expect(screen.getByRole("button", {name:"السابق"})).toBeDisabled();
+    expect(screen.getByRole("button", {name:"التالي"})).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", {name:"إيقاف"}));
+    expect(mocks.command).toHaveBeenCalledWith("tab_action", {id:"tab-history",action:"stop"});
+  });
+  it("shows and updates the Windows ad blocker setting in Arabic", async () => {
+    mocks.native.mockReturnValue(true);
+    state.settings.adBlockingSupported = true;
+    state.settings.adBlocking = true;
+    render(<App/>);
+    await userEvent.click(screen.getByRole("button", {name:"الإعدادات"}));
+    const blocker = await screen.findByRole("switch", {name:"مانع الإعلانات"});
+    expect(blocker).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(blocker);
+    expect(mocks.command).toHaveBeenCalledWith("settings_update", {locale:"ar",adBlocking:false});
+  });
+  it("restores the committed address when a navigation is stopped", async () => {
+    mocks.native.mockReturnValue(true);
+    state.activeTabId = "tab-stop";
+    state.tabs = [{id:"tab-stop",title:"Original page",url:"https://example.org/original",loading:true}];
+    mocks.command.mockImplementation(async (name: string) => {
+      if (name === "tab_action") state.tabs[0].loading = false;
+      return name === "app_snapshot" ? structuredClone(state) : undefined;
+    });
+    render(<App/>);
+    const address = screen.getByRole("combobox");
+    await waitFor(() => expect(address).toHaveValue("https://example.org/original"));
+    fireEvent.change(address, {target:{value:"https://example.org/stalled"}});
+    await userEvent.click(screen.getByRole("button", {name:"إيقاف"}));
+    await waitFor(() => expect(address).toHaveValue("https://example.org/original"));
+  });
   it("offers Claude and a custom endpoint with model and protocol", async () => {
     mocks.native.mockReturnValue(true);
     render(<App/>);

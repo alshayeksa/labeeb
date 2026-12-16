@@ -1,4 +1,5 @@
 pub mod accelerator;
+pub mod adblock;
 pub mod download_security;
 pub mod ai_provider;
 pub mod ai_stream;
@@ -7,6 +8,10 @@ pub mod page_reader;
 pub mod diagnostics;
 #[cfg(feature = "desktop")]
 pub mod desktop;
+#[cfg(feature = "desktop")]
+pub mod private_window;
+#[cfg(all(test, feature = "desktop", windows))]
+mod private_window_native_test;
 #[cfg(all(feature = "desktop", windows))]
 mod snap_layout;
 #[cfg(feature = "desktop")]
@@ -33,5 +38,3 @@ pub mod agent;
 
 #[cfg(feature = "desktop")]
 pub mod favicon;
-
-

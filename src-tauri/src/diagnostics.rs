@@ -4,7 +4,7 @@ use std::{collections::VecDeque, fs::{self, OpenOptions}, io::Write, path::PathB
 const LIMIT: usize = 500;
 const FILE_LIMIT: u64 = 1_048_576;
 pub struct Diagnostics {
-    path: PathBuf,
+    path: Option<PathBuf>,
     session: String,
     inner: Mutex<(VecDeque<Value>, Option<String>)>,
 }
@@ -25,23 +25,28 @@ impl Diagnostics {
                 }
             }
         }
-        let log = Self { path, session: uuid::Uuid::new_v4().to_string(), inner: Mutex::new((entries, None)) };
+        let log = Self { path: Some(path), session: uuid::Uuid::new_v4().to_string(), inner: Mutex::new((entries, None)) };
         log.record("session_started", "", json!({"version":env!("CARGO_PKG_VERSION")}));
         log
     }
+    /// Private browsing does not collect navigation diagnostics, even in memory.
+    pub fn disabled() -> Self {
+        Self { path: None, session: String::new(), inner: Mutex::new((VecDeque::new(), None)) }
+    }
     pub fn record(&self, event: &str, tab: &str, details: Value) {
+        let Some(path) = &self.path else { return; };
         let value = json!({"time":SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
             "session":self.session,"event":event,"tab":tab,"details":details});
         if let Ok(mut state) = self.inner.lock() {
             state.0.push_back(value.clone());
             if state.0.len() > LIMIT { state.0.pop_front(); }
             let result = (|| -> std::io::Result<()> {
-                if fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0) >= FILE_LIMIT {
-                    let previous = self.path.with_extension("previous.jsonl");
+                if fs::metadata(path).map(|m| m.len()).unwrap_or(0) >= FILE_LIMIT {
+                    let previous = path.with_extension("previous.jsonl");
                     if previous.exists() { fs::remove_file(&previous)?; }
-                    fs::rename(&self.path, previous)?;
+                    fs::rename(path, previous)?;
                 }
-                let mut file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+                let mut file = OpenOptions::new().create(true).append(true).open(path)?;
                 writeln!(file, "{}", value)?;
                 Ok(())
             })();
@@ -58,6 +63,13 @@ impl Diagnostics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn private_diagnostics_collect_nothing() {
+        let log = Diagnostics::disabled();
+        log.record("navigation_started", "private-tab", json!({"origin":"https://private.example"}));
+        assert_eq!(log.snapshot()["events"], json!([]));
+        assert!(log.snapshot()["path"].is_null());
+        assert!(!log.snapshot().to_string().contains("private.example"));
+    }
     #[test] fn strips_sensitive_url_components() {
         assert_eq!(origin("https://user:password@example.com/private/token?q=secret#secret"), "https://example.com");
         assert_eq!(origin("data:text/plain,secret"), "internal");

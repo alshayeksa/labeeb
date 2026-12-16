@@ -34,6 +34,7 @@ fn main() {
             "video_choose_folder",
             "diagnostics_snapshot",
             "tab_create",
+            "private_window_open",
             "tab_select",
             "tab_close",
             "tab_navigate",

@@ -13,6 +13,7 @@ pub struct Entry {
 pub struct Store {
     db: Connection,
     revision: Cell<u64>,
+    private: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Session {
@@ -42,16 +43,24 @@ const SCHEMA_VERSION: i64 = 1;
 impl Store {
     pub fn open(path: &Path) -> Result<Self, String> {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
+        Self::initialize(db, false)
+    }
+    /// Private windows never open the user's database or record visits/sessions.
+    pub fn private() -> Result<Self, String> {
+        Self::initialize(Connection::open_in_memory().map_err(|e| e.to_string())?, true)
+    }
+    fn initialize(db: Connection, private: bool) -> Result<Self, String> {
         db.execute_batch("PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;PRAGMA busy_timeout=5000;CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,title TEXT NOT NULL,url TEXT NOT NULL,visited_at INTEGER NOT NULL DEFAULT(unixepoch()));CREATE INDEX IF NOT EXISTS history_time ON history(visited_at);CREATE TABLE IF NOT EXISTS bookmarks(id INTEGER PRIMARY KEY,title TEXT NOT NULL,url TEXT NOT NULL UNIQUE,visited_at INTEGER NOT NULL DEFAULT(unixepoch()));CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").map_err(|e|e.to_string())?;
         // Schema versioning: the statements above are version 1. A later version adds its
         // steps here, each guarded by `version < N`, and never lowers a newer file's version.
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
         if version < SCHEMA_VERSION { db.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};")).map_err(|e| e.to_string())?; }
-        Ok(Self { db, revision: Cell::new(1) })
+        Ok(Self { db, revision: Cell::new(1), private })
     }
     pub fn library_revision(&self) -> u64 { self.revision.get() }
     fn changed(&self) { self.revision.set(self.revision.get().wrapping_add(1)); }
     pub fn save_session(&self, session: &Session) -> Result<(), String> {
+        if self.private { return Ok(()); }
         let value = serde_json::to_string(session).map_err(|e| e.to_string())?;
         self.db.execute("INSERT INTO settings(key,value) VALUES('session',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [value]).map_err(|e| e.to_string())?;
         Ok(())
@@ -61,7 +70,7 @@ impl Store {
             .ok().and_then(|s| serde_json::from_str::<Session>(&s).ok()).unwrap_or_default().validated()
     }
     pub fn visit(&self, title: &str, url: &str) -> Result<(), String> {
-        if url == "about:blank" {
+        if self.private || url == "about:blank" {
             return Ok(());
         }
         self.db
@@ -158,6 +167,29 @@ impl Store {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_store_never_records_visits_or_session_and_is_isolated() {
+        let normal = tempfile::tempdir().unwrap();
+        let path = normal.path().join("browser.sqlite");
+        let regular = super::Store::open(&path).unwrap();
+        regular.visit("Normal", "https://normal.example/").unwrap();
+        regular.save_session(&super::Session { tabs: vec![super::SessionTab { title:"Normal".into(), url:"https://normal.example/".into(), zoom:1.0 }], active:0 }).unwrap();
+        {
+            let private = super::Store::private().unwrap();
+            private.visit("Sensitive", "https://private.example/secret").unwrap();
+            private.save_session(&super::Session { tabs: vec![super::SessionTab { title:"Sensitive".into(), url:"https://private.example/secret".into(), zoom:1.0 }], active:0 }).unwrap();
+            private.set_locale("en").unwrap();
+            assert!(private.entries(false).unwrap().is_empty());
+            assert!(private.session().tabs.is_empty());
+            assert_eq!(private.db.path(), Some(""));
+        }
+        let next = super::Store::private().unwrap();
+        assert!(next.session().tabs.is_empty());
+        assert_eq!(next.locale(), "ar");
+        let regular = super::Store::open(&path).unwrap();
+        assert_eq!(regular.entries(false).unwrap().len(), 1);
+        assert_eq!(regular.session().tabs[0].url, "https://normal.example/");
+    }
     use super::*;
     #[test]
     fn importing_adds_only_what_is_new_and_keeps_history_in_time_order() {

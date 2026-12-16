@@ -33,6 +33,14 @@ Earlier native verification caught unsupported regex alternation and inherited a
 
 No physical-iPhone battery, memory, or speed benchmark against Safari was performed. No signed device IPA was produced by this verification workflow. Real Apple/Microsoft account sign-in flows were not exercised; network and login compatibility require device testing.
 
-No TestFlight upload, App Store submission, or public iPhone download-link update was performed. The verification artifact contains an unsigned simulator app, test results, logs, and screenshots.
+The verification artifact contains an unsigned simulator app, test results, logs, and screenshots. A separate signed release was subsequently uploaded as recorded below. No App Store review submission or public iPhone download-link update was performed.
+
+## Signed release upload
+
+On 2026-12-16, workflow [49780446165](https://github.com/alshayeksa/labeeb/actions/runs/49780446165) successfully built, signed, and uploaded version **0.1.3**, build **202612161057**, bundle `ai.alshaye.labeeb`, from source `51ebccb358454e4313acc64835e721956fe32f26` on `improve/ios-browser-0.1.3`.
+
+Apple upload acknowledgement at 11:01:56 UTC: `No errors uploading archive at 'ios/build/ios/ipa/Labeeb.ipa'.` The TestFlight job completed successfully. This confirms upload acceptance; post-upload processing and availability to testers have not been independently confirmed. The workflow was dispatched with `testflight=true` and `appstore=false`; it did not submit the app for review or publish it publicly.
+
+Signed artifact: `Labeeb-iOS-ipa` (artifact ID `16988978454`). Local copy: `artifacts/ios-0.1.3/release-49780446165/Labeeb.ipa` (1,550,615 bytes). Its embedded Info.plist was checked for version, build, and bundle ID. SHA-256: `47a63619893552369b87f996a093bc05dec16d2ebd83c1de13e0c960618b0b6f`.
 
 Implementation reference for supported filter syntax: [WebKit content blockers](https://webkit.org/blog/3476/content-blockers-first-look/) and [Apple content blocker documentation](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker).

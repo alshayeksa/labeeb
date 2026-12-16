@@ -7,7 +7,7 @@ final class ContentBlocker {
     private var preparing = false
     private var completed = false
     private var waiting: [(WKContentRuleList?) -> Void] = []
-    private let identifier = "labeeb-ads-v1"
+    private let identifier = "labeeb-ads-v2"
 
     static let hosts = [
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -17,15 +17,15 @@ final class ContentBlocker {
     ]
 
     static var encodedRules: String {
-        let hosts = hosts.map { $0.replacingOccurrences(of: ".", with: "\\.") }.joined(separator: "|")
-        let rules: [[String: Any]] = [[
+        // WebKit's regex subset does not accept alternation; compile one rule per domain.
+        let rules: [[String: Any]] = hosts.map { host in [
             "trigger": [
-                "url-filter": "^https?://([^/]+\\.)?(" + hosts + ")[:/]",
+                "url-filter": "^https?://([^/]+\\.)?" + host.replacingOccurrences(of: ".", with: "\\.") + "[:/]",
                 "load-type": ["third-party"],
                 "resource-type": ["image", "style-sheet", "script", "font", "raw", "media"]
             ],
             "action": ["type": "block"]
-        ]]
+        ] }
         return String(data: try! JSONSerialization.data(withJSONObject: rules), encoding: .utf8)!
     }
 

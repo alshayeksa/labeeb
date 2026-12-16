@@ -20,12 +20,12 @@ final class BrowserTests: XCTestCase {
         browser = nil
     }
 
-    private func waitUntil(_ predicate: @escaping () -> Bool) async throws {
+    private func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ predicate: @escaping () -> Bool) async throws {
         for _ in 0..<200 {
             if predicate() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTFail("Timed out waiting for WebKit")
+        XCTFail("Timed out waiting for WebKit", file: file, line: line)
     }
 
     func testNewNavigationReplacesSlowRequestAndIgnoresCancellation() async throws {
@@ -45,15 +45,15 @@ final class BrowserTests: XCTestCase {
         browser.select(tab)
         browser.navigate(tab, to: base + "/page")
         try await waitUntil { tab.title == "Labeeb test page" && !tab.loading }
-        browser.navigate(tab, to: "http://127.0.0.1:1/unreachable")
+        browser.navigate(tab, to: base + "/disconnect")
         tab.webView?.scrollView.refreshControl?.beginRefreshing()
         try await waitUntil { tab.loadError != nil }
         XCTAssertFalse(tab.loading)
         XCTAssertFalse(tab.webView!.scrollView.refreshControl!.isRefreshing)
-        XCTAssertEqual(tab.url, "http://127.0.0.1:1/unreachable")
+        XCTAssertEqual(tab.url, base + "/disconnect")
         browser.reload(tab)
         try await waitUntil { tab.loadError != nil }
-        XCTAssertEqual(tab.url, "http://127.0.0.1:1/unreachable", "Retry must not reload the previously committed page")
+        XCTAssertEqual(tab.url, base + "/disconnect", "Retry must not reload the previously committed page")
         browser.navigate(tab, to: base + "/page")
         try await waitUntil { tab.title == "Labeeb test page" && !tab.loading }
         XCTAssertNil(tab.loadError)

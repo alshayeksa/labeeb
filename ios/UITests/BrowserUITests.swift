@@ -17,7 +17,7 @@ final class BrowserUITests: XCTestCase {
     }
 
     private func enter(_ url: String, in app: XCUIApplication) {
-        app.otherElements["address-bar"].firstMatch.tap()
+        app.buttons["address-bar"].tap()
         let field = app.textFields["address-input"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText(url + "\n")
@@ -50,7 +50,7 @@ final class BrowserUITests: XCTestCase {
         app.buttons["تبويب خاص جديد"].tap()
         XCTAssertTrue(app.staticTexts["تصفح خاص"].waitForExistence(timeout: 5))
         shot("arabic-private-home")
-        enter("http://127.0.0.1:1/unreachable", in: app)
+        enter("http://127.0.0.1:8765/disconnect", in: app)
         XCTAssertTrue(app.buttons["retry-load"].waitForExistence(timeout: 15))
         shot("arabic-load-error")
         enter("http://127.0.0.1:8765/page", in: app)

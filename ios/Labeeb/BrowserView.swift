@@ -362,6 +362,8 @@ struct BrowserView: View {
                 }
             } else if let tab = model.current, !tab.home {
                 menuButton
+                Button(action: beginEditing) {
+                  HStack(spacing: 4) {
                 if privateMode {
                     Image(systemName: "hand.raised.fill").font(.caption).foregroundStyle(Palette.privateAccent)
                         .accessibilityLabel(t("tabs_private"))
@@ -379,6 +381,13 @@ struct BrowserView: View {
                     .minimumScaleFactor(0.85)
                     .environment(\.layoutDirection, .leftToRight)
                 Spacer(minLength: 0)
+                  }
+                  .frame(maxWidth: .infinity, minHeight: 44)
+                  .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("address-bar")
+                .accessibilityLabel(t("address_hint") + ": " + tab.url)
                 Button {
                     if tab.loading { model.stop(tab) } else { model.reload(tab) }
                 } label: {
@@ -392,9 +401,17 @@ struct BrowserView: View {
                 }
             } else {
                 menuButton
-                if privateMode { Image(systemName: "hand.raised.fill").foregroundStyle(Palette.privateAccent) }
-                Text(t("address_hint")).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
+                Button(action: beginEditing) {
+                    HStack {
+                        if privateMode { Image(systemName: "hand.raised.fill").foregroundStyle(Palette.privateAccent) }
+                        Text(t("address_hint")).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.85)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("address-bar")
             }
         }
         .font(.callout)
@@ -403,9 +420,7 @@ struct BrowserView: View {
         .frame(maxWidth: .infinity)
         .background(privateMode ? Palette.privateAccent.opacity(0.12) : Palette.surface, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(privateMode ? Palette.privateAccent.opacity(0.4) : Palette.hairline))
-        .accessibilityIdentifier("address-bar")
         .contentShape(Capsule())
-        .onTapGesture { if !editing { beginEditing() } }
         // Swiping sideways on the address pill moves to the neighbouring tab.
         .gesture(DragGesture(minimumDistance: 30).onEnded { value in
             guard !editing, abs(value.translation.width) > 60, abs(value.translation.width) > abs(value.translation.height) * 1.5,

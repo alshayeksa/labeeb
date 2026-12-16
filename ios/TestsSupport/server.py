@@ -4,6 +4,10 @@ import time
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/disconnect':
+            self.close_connection = True
+            self.connection.close()
+            return
         if self.path == '/delayed':
             time.sleep(4)
         second = self.path.startswith('/second')

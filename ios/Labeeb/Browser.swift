@@ -222,6 +222,7 @@ final class BrowserModel: NSObject {
         }
         applyContentRules(to: tab, rules: ContentBlocker.shared.rules)
         tab.navigation = fromOrigin ? w.reloadFromOrigin() : w.reload()
+        tab.loading = tab.navigation != nil
     }
 
     func applyContentRules(to tab: Tab, rules: WKContentRuleList?) {
@@ -605,6 +606,7 @@ extension BrowserModel: WKNavigationDelegate {
             tab.recoveryAttempts += 1
             tab.needsReload = false
             tab.navigation = webView.reload()
+            tab.loading = tab.navigation != nil
         } else {
             tab.needsReload = false
             tab.loadError = t("page_process_ended")

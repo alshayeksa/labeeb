@@ -49,6 +49,15 @@ for loc in locales:
     for ss in sets:
         shots=get(f"appScreenshotSets/{ss['id']}/appScreenshots",limit=50)["data"]
         show("SCREENSHOTS",{"locale":loc["attributes"]["locale"],"display":ss["attributes"],"files":[{"name":x["attributes"].get("fileName"),"state":x["attributes"].get("assetDeliveryState")} for x in shots]})
+        # The Arabic page capture was visually reviewed and caught an empty page
+        # before Wikipedia rendered. Omit only that generated screenshot.
+        if os.environ.get("REVIEW_ACTION")=="submit" and loc["attributes"]["locale"]=="ar-SA":
+            for shot in list(shots):
+                if shot["attributes"].get("fileName")=="02_page.png":
+                    assert len(shots)>1
+                    write("DELETE",f"appScreenshots/{shot['id']}",None)
+                    shots.remove(shot)
+                    show("REMOVED_INCOMPLETE_CAPTURE",{"locale":"ar-SA","file":"02_page.png"})
         count+=len(shots)
         assert all(x["attributes"].get("assetDeliveryState",{}).get("state")=="COMPLETE" for x in shots),"Screenshots still processing"
     assert count>0, "Missing screenshots"

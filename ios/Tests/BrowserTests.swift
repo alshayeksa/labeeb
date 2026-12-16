@@ -21,7 +21,8 @@ final class BrowserTests: XCTestCase {
     }
 
     private func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ predicate: @escaping () -> Bool) async throws {
-        for _ in 0..<200 {
+        // Cold WebKit/GPU processes on hosted simulators can take over 12 seconds to start.
+        for _ in 0..<600 {
             if predicate() { return }
             try await Task.sleep(for: .milliseconds(50))
         }

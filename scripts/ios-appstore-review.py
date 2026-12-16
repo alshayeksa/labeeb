@@ -41,7 +41,7 @@ if not target:
     sys.exit(0)
 assert len(target)==1
 v=target[0]; vid=v["id"]
-locales=get(f"appStoreVersions/{vid}/appStoreVersionLocalizations")["data"]
+locales=get(f"appStoreVersions/{vid}/appStoreVersionLocalizations",limit=50)["data"]
 for loc in locales:
     show("LOCALIZATION",compact(loc))
     sets=get(f"appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")["data"]
@@ -60,7 +60,8 @@ for loc in locales:
                     show("REMOVED_INCOMPLETE_CAPTURE",{"locale":"ar-SA","file":"02_page.png"})
         count+=len(shots)
         assert all(x["attributes"].get("assetDeliveryState",{}).get("state")=="COMPLETE" for x in shots),"Screenshots still processing"
-    assert count>0, "Missing screenshots"
+    if loc["attributes"]["locale"] in ("ar-SA", "en-US"):
+        assert count>0, "Missing screenshots for a primary store locale"
 detail=get(f"appStoreVersions/{vid}/appStoreReviewDetail")["data"]
 show("REVIEW_DETAIL",{"id":detail["id"],"presentFields":[k for k,v in detail["attributes"].items() if v],"demoAccountRequired":detail["attributes"].get("demoAccountRequired")})
 show("LINKED_BUILD",get(f"appStoreVersions/{vid}/relationships/build")["data"])

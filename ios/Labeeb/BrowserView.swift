@@ -307,7 +307,14 @@ struct BrowserView: View {
     }
 
     private func navButton(_ icon: String, _ label: String, enabled: Bool, items: [WKBackForwardListItem], home: Bool, action: @escaping () -> Void) -> some View {
-        Menu {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(chromeTint)
+                .frame(width: 44, height: 46)
+                .contentShape(Rectangle())
+        }
+        .contextMenu {
             ForEach(items, id: \.self) { item in
                 Button(item.title?.isEmpty == false ? item.title! : Web.host(item.url.absoluteString)) {
                     model.current?.webView?.go(to: item)
@@ -317,14 +324,6 @@ struct BrowserView: View {
             if home {
                 Button { model.current?.home = true } label: { Label(t("home_tab"), systemImage: "house") }
             }
-        } label: {
-            Image(systemName: icon)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(chromeTint)
-                .frame(width: 44, height: 46)
-                .contentShape(Rectangle())
-        } primaryAction: {
-            action()
         }
         .tint(chromeTint)
         .disabled(!enabled)
@@ -363,27 +362,27 @@ struct BrowserView: View {
             } else if let tab = model.current, !tab.home {
                 menuButton
                 Button(action: beginEditing) {
-                  HStack(spacing: 4) {
-                if privateMode {
-                    Image(systemName: "hand.raised.fill").font(.caption).foregroundStyle(Palette.privateAccent)
-                        .accessibilityLabel(t("tabs_private"))
-                }
-                Spacer(minLength: 0)
-                // A lock marks an encrypted connection; a warning marks plain HTTP.
-                Image(systemName: tab.url.hasPrefix("https://") ? "lock.fill" : "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(tab.url.hasPrefix("https://") ? Palette.accent : Palette.warn)
-                    .accessibilityLabel(tab.url.hasPrefix("https://") ? "" : t("not_secure"))
-                // A host too long for the pill loses its beginning, keeping the site's own name in view.
-                Text(Web.host(tab.url).isEmpty ? tab.url : Web.host(tab.url))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .minimumScaleFactor(0.85)
-                    .environment(\.layoutDirection, .leftToRight)
-                Spacer(minLength: 0)
-                  }
-                  .frame(maxWidth: .infinity, minHeight: 44)
-                  .contentShape(Rectangle())
+                    HStack(spacing: 4) {
+                        if privateMode {
+                            Image(systemName: "hand.raised.fill").font(.caption).foregroundStyle(Palette.privateAccent)
+                                .accessibilityLabel(t("tabs_private"))
+                        }
+                        Spacer(minLength: 0)
+                        // A lock marks an encrypted connection; a warning marks plain HTTP.
+                        Image(systemName: tab.url.hasPrefix("https://") ? "lock.fill" : "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(tab.url.hasPrefix("https://") ? Palette.accent : Palette.warn)
+                            .accessibilityLabel(tab.url.hasPrefix("https://") ? "" : t("not_secure"))
+                        // A host too long for the pill loses its beginning, keeping the site's own name in view.
+                        Text(Web.host(tab.url).isEmpty ? tab.url : Web.host(tab.url))
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                            .minimumScaleFactor(0.85)
+                            .environment(\.layoutDirection, .leftToRight)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("address-bar")

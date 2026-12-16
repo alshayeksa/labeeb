@@ -34,5 +34,14 @@
       "signedAndNotarized": true
     }
   ],
-  "macosWorkflowConclusion": "success"
+  "macosWorkflowConclusion": "success",
+  "website": {
+    "url": "https://labeeb.alshaye.ai/",
+    "englishUrl": "https://labeeb.alshaye.ai/en/",
+    "deploymentId": "d6348cef-88f3-41a2-b68e-bc232df3b820",
+    "deploymentUrl": "https://d6348cef.labeeb-4ry.pages.dev",
+    "sourceCommit": "02c2dd737bf596bc4421d4c1ebd8ebdb305b1a43",
+    "productionDownloadsVerified": true
+  },
+  "windowsStoreSubmission": "not submitted"
 }

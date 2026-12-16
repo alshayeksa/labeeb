@@ -1,0 +1,5 @@
+A refreshed iPhone browsing experience with easier navigation and address editing.
+Improved page loading, reload and stop controls, and recovery when a page fails to load.
+Smoother tab switching and lighter tab previews.
+Improved private browsing isolation.
+Built-in blocking for common advertising domains, with controls for individual sites.

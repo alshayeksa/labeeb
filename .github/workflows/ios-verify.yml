@@ -1,6 +1,9 @@
 name: iOS browser verification
 on:
   workflow_dispatch:
+  push:
+    branches: [improve/ios-browser-0.1.3]
+    paths: ["ios/**", ".github/workflows/ios-verify.yml"]
 permissions:
   contents: read
 jobs:

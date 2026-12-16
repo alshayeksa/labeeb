@@ -3,6 +3,11 @@ name: iOS build and screenshots
 on:
   workflow_dispatch:
     inputs:
+      review_action:
+        description: Inspect App Store release readiness
+        type: choice
+        options: [none, inspect]
+        default: none
       testflight:
         description: Sign the app and upload it to TestFlight instead of taking screenshots
         type: boolean
@@ -26,7 +31,7 @@ concurrency:
 
 jobs:
   ios:
-    if: ${{ !inputs.testflight && !inputs.appstore }}
+    if: ${{ !inputs.testflight && !inputs.appstore && (!inputs.review_action || inputs.review_action == 'none') }}
     runs-on: xcode-27
     timeout-minutes: 40
     env:
@@ -314,3 +319,17 @@ jobs:
             --skip_binary_upload true --overwrite_screenshots true --force true \
             --submit_for_review false --run_precheck_before_submit false
           rm -f "$RUNNER_TEMP/asc.json"
+
+  review:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.review_action == 'inspect' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install --quiet 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+      - name: Inspect the iOS release at Apple
+        env:
+          KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: python scripts/ios-appstore-review.py

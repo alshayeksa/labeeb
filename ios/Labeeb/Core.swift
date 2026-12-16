@@ -20,6 +20,7 @@ final class AppSettings {
     var hijri: Bool { didSet { store.set(hijri, forKey: "hijri") } }
     var memory: Bool { didSet { store.set(memory, forKey: "memory") } }
     var offerSave: Bool { didSet { store.set(offerSave, forKey: "offer_save") } }
+    var adBlocking: Bool { didSet { store.set(adBlocking, forKey: "ad_blocking") } }
     var readerSize: Double { didSet { store.set(readerSize, forKey: "reader_size") } }
     /// Bumped whenever a model name changes, so settings rows redraw.
     var modelRevision = 0
@@ -27,13 +28,14 @@ final class AppSettings {
     private init() {
         // Labeeb is Arabic-first: Arabic until the user picks a language.
         language = Lang(rawValue: store.string(forKey: "language") ?? "ar") ?? .ar
-        theme = store.string(forKey: "theme") ?? "dark"
+        theme = store.string(forKey: "theme") ?? "system"
         engine = store.string(forKey: "engine") ?? "google"
         provider = store.string(forKey: "ai_provider") ?? "openai"
         fixArabic = store.object(forKey: "fix_arabic") as? Bool ?? true
         hijri = store.object(forKey: "hijri") as? Bool ?? true
         memory = store.object(forKey: "memory") as? Bool ?? true
         offerSave = store.object(forKey: "offer_save") as? Bool ?? true
+        adBlocking = store.object(forKey: "ad_blocking") as? Bool ?? true
         readerSize = store.object(forKey: "reader_size") as? Double ?? 19
     }
 
@@ -89,6 +91,7 @@ enum Palette {
     static let accentSoft = Color(light: 0xDCEFE8, dark: 0x12302D)
     static let danger = Color(light: 0xA12242, dark: 0xFF8FA3)
     static let warn = Color(light: 0x805114, dark: 0xF2B872)
+    static let privateAccent = Color(light: 0x7046B5, dark: 0xC7ADFF)
 }
 
 extension Font {

@@ -35,6 +35,8 @@ final class Tab: Identifiable {
     var title = ""
     var progress = 0.0
     var loading = false
+    var loadError: String?
+    var slowLoad = false
     var canGoBack = false
     var canGoForward = false
     var desktop = false
@@ -44,6 +46,13 @@ final class Tab: Identifiable {
     @ObservationIgnored var webView: WKWebView?
     @ObservationIgnored var observers: [NSKeyValueObservation] = []
     @ObservationIgnored var offer: Offer?
+    @ObservationIgnored var navigation: WKNavigation?
+    @ObservationIgnored var loadID = UUID()
+    @ObservationIgnored var loadWatchdog: DispatchWorkItem?
+    @ObservationIgnored var needsReload = false
+    @ObservationIgnored var recoveryAttempts = 0
+    @ObservationIgnored var snapshotInFlight = false
+    var blocksAds = true
 
     init(isPrivate: Bool) { self.isPrivate = isPrivate }
 
@@ -75,9 +84,10 @@ final class BrowserModel: NSObject {
         return dir
     }
 
-    private override init() {
+    init(restoringSession: Bool = true) {
         super.init()
-        restoreSession()
+        ContentBlocker.shared.prepare { _ in }
+        if restoringSession { restoreSession() }
     }
 
     // MARK: Tabs
@@ -93,17 +103,22 @@ final class BrowserModel: NSObject {
         current = tab
         barHidden = false
         if !tab.home, tab.webView == nil, let url = URL(string: tab.url) {
-            makeWebView(for: tab).load(URLRequest(url: url))
+            loadRequest(URLRequest(url: url), in: tab)
+        } else if tab.needsReload, !tab.home {
+            reload(tab)
         }
     }
 
     func navigate(_ tab: Tab, to address: String) {
         if address.isEmpty {
+            stop(tab)
             tab.home = true
         } else if let url = URL(string: address) {
+            stop(tab)
             tab.home = false
             tab.url = address
-            (tab.webView ?? makeWebView(for: tab)).load(URLRequest(url: url))
+            tab.recoveryAttempts = 0
+            loadRequest(URLRequest(url: url), in: tab)
         }
         barHidden = false
     }
@@ -122,11 +137,17 @@ final class BrowserModel: NSObject {
     /// Closing the last tab from the tabs screen really removes it; [ensureTab] opens a fresh one on leaving.
     func close(_ tab: Tab, allowEmpty: Bool = false) {
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        stop(tab)
         tab.observers.forEach { $0.invalidate() }
         tab.observers = []
         tab.webView?.stopLoading()
         tab.webView?.removeFromSuperview()
+        tab.webView?.navigationDelegate = nil
+        tab.webView?.uiDelegate = nil
+        tab.webView?.scrollView.delegate = nil
         tab.webView = nil
+        tab.thumb = nil
+        tab.offer = nil
         tabs.remove(at: index)
         // The private store goes with its last tab, and its cookies and storage with it.
         if tab.isPrivate, !tabs.contains(where: { $0.isPrivate }) { privateStore = nil }
@@ -141,6 +162,16 @@ final class BrowserModel: NSObject {
         if current == nil { select(tabs.last ?? newTab(private: false)) }
     }
 
+    func closeAll(private isPrivate: Bool) {
+        // Avoid selecting (and loading) every restored tab while closing a group.
+        if current?.isPrivate == isPrivate { current = nil }
+        for tab in tabs.filter({ $0.isPrivate == isPrivate }) { close(tab, allowEmpty: true) }
+    }
+
+    func releaseThumbnails() {
+        for tab in tabs { tab.thumb = nil }
+    }
+
     func neighbour(of tab: Tab, step: Int) -> Tab? {
         let peers = tabs.filter { $0.isPrivate == tab.isPrivate }
         guard let i = peers.firstIndex(where: { $0 === tab }), peers.indices.contains(i + step) else { return nil }
@@ -149,7 +180,61 @@ final class BrowserModel: NSObject {
 
     // MARK: Navigation
 
+    private func loadRequest(_ request: URLRequest, in tab: Tab) {
+        let w = tab.webView ?? makeWebView(for: tab)
+        let id = UUID()
+        tab.loadID = id
+        tab.loadError = nil
+        tab.slowLoad = false
+        tab.loading = true
+        tab.needsReload = false
+        ContentBlocker.shared.prepare { [weak self, weak tab, weak w] rules in
+            guard let self, let tab, let w, tab.loadID == id,
+                  self.tabs.contains(where: { $0 === tab }), tab.webView === w else { return }
+            self.applyContentRules(to: tab, rules: rules)
+            tab.navigation = w.load(request)
+        }
+    }
+
+    func stop(_ tab: Tab) {
+        tab.loadID = UUID()
+        tab.navigation = nil
+        tab.loadWatchdog?.cancel()
+        tab.loadWatchdog = nil
+        tab.webView?.stopLoading()
+        tab.webView?.scrollView.refreshControl?.endRefreshing()
+        tab.loading = false
+        tab.slowLoad = false
+    }
+
+    func reload(_ tab: Tab, fromOrigin: Bool = false) {
+        guard !tab.home else { return }
+        stop(tab)
+        tab.loadError = nil
+        tab.recoveryAttempts = 0
+        tab.needsReload = false
+        barHidden = false
+        guard let w = tab.webView, w.url != nil else {
+            if let url = URL(string: tab.url) { loadRequest(URLRequest(url: url), in: tab) }
+            return
+        }
+        applyContentRules(to: tab, rules: ContentBlocker.shared.rules)
+        tab.navigation = fromOrigin ? w.reloadFromOrigin() : w.reload()
+    }
+
+    func applyContentRules(to tab: Tab, rules: WKContentRuleList?) {
+        guard let content = tab.webView?.configuration.userContentController else { return }
+        content.removeAllContentRuleLists()
+        if AppSettings.shared.adBlocking, tab.blocksAds, let rules { content.add(rules) }
+    }
+
+    func updateContentBlocking() {
+        for tab in tabs { applyContentRules(to: tab, rules: ContentBlocker.shared.rules) }
+    }
+
     func goBack(_ tab: Tab) {
+        stop(tab)
+        tab.loadError = nil
         if let w = tab.webView, w.canGoBack { w.goBack() }
         else { tab.home = true }   // the first page of a tab goes back to home; Forward returns to it
         barHidden = false
@@ -159,6 +244,7 @@ final class BrowserModel: NSObject {
 
     func goForward(_ tab: Tab) {
         guard let w = tab.webView else { return }
+        tab.loadError = nil
         if tab.home {
             tab.home = false
             tab.url = w.url?.absoluteString ?? tab.url
@@ -169,7 +255,7 @@ final class BrowserModel: NSObject {
         tab.desktop.toggle()
         guard let w = tab.webView else { return }
         w.configuration.defaultWebpagePreferences.preferredContentMode = tab.desktop ? .desktop : .mobile
-        w.reloadFromOrigin()
+        reload(tab, fromOrigin: true)
     }
 
     func toggleBookmark(_ tab: Tab) {
@@ -204,7 +290,7 @@ final class BrowserModel: NSObject {
         if !tab.isPrivate {
             // Pages may report a login for saving. Private tabs are left out entirely.
             content.addUserScript(WKUserScript(source: Scripts.capture, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-            content.add(self, name: "labeebVault")
+            content.add(WeakScriptHandler(self), name: "labeebVault")
         }
         let w = WKWebView(frame: .zero, configuration: config)
         attach(w, to: tab)
@@ -221,9 +307,9 @@ final class BrowserModel: NSObject {
         w.isOpaque = false
         w.backgroundColor = .clear
         let refresh = UIRefreshControl()
-        refresh.addAction(UIAction { [weak w, weak refresh] _ in
-            w?.reload()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { refresh?.endRefreshing() }
+        refresh.addAction(UIAction { [weak self, weak tab] _ in
+            guard let tab else { return }
+            self?.reload(tab)
         }, for: .valueChanged)
         w.scrollView.refreshControl = refresh
         tab.webView = w
@@ -242,7 +328,14 @@ final class BrowserModel: NSObject {
                 self?.settleOffer(tab, url: url)
             },
             w.observe(\.estimatedProgress) { [weak tab] w, _ in tab?.progress = w.estimatedProgress },
-            w.observe(\.isLoading) { [weak tab] w, _ in tab?.loading = w.isLoading },
+            w.observe(\.isLoading) { [weak tab] w, _ in
+                tab?.loading = w.isLoading
+                if !w.isLoading {
+                    tab?.loadWatchdog?.cancel()
+                    tab?.slowLoad = false
+                    w.scrollView.refreshControl?.endRefreshing()
+                }
+            },
             w.observe(\.canGoBack) { [weak tab] w, _ in tab?.canGoBack = w.canGoBack },
             w.observe(\.canGoForward) { [weak tab] w, _ in tab?.canGoForward = w.canGoForward },
         ]
@@ -252,15 +345,21 @@ final class BrowserModel: NSObject {
 
     /// A small picture of the tab for its card in the tabs screen.
     func snapshot(_ tab: Tab, done: @escaping () -> Void) {
-        guard !tab.home, let w = tab.webView, w.bounds.width > 0 else {
+        guard !tab.home, !tab.isPrivate, !tab.snapshotInFlight, let w = tab.webView, w.bounds.width > 0 else {
             done()
             return
         }
         let config = WKSnapshotConfiguration()
         config.snapshotWidth = 220
-        w.takeSnapshot(with: config) { image, _ in
+        config.afterScreenUpdates = false
+        let id = tab.loadID
+        tab.snapshotInFlight = true
+        w.takeSnapshot(with: config) { [weak self, weak tab, weak w] image, _ in
+            defer { done() }
+            guard let self, let tab else { return }
+            tab.snapshotInFlight = false
+            guard tab.loadID == id, tab.webView === w, self.tabs.contains(where: { $0 === tab }) else { return }
             if let image { tab.thumb = image }
-            done()
         }
     }
 
@@ -296,9 +395,12 @@ final class BrowserModel: NSObject {
     private func remember(_ tab: Tab, url: String) {
         guard AppSettings.shared.memory, !tab.isPrivate, Web.isWeb(url), !Web.isSearch(url) else { return }
         // A little after loading, once the page has drawn its text.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak tab] in
-            guard let tab, let w = tab.webView, w.url?.absoluteString == url else { return }
+        let id = tab.loadID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak tab] in
+            guard let self, let tab, self.current === tab, !tab.loading, tab.loadID == id,
+                  AppSettings.shared.memory, let w = tab.webView, w.url?.absoluteString == url else { return }
             w.evaluateJavaScript(Scripts.memory) { value, _ in
+                guard tab.loadID == id, w.url?.absoluteString == url, AppSettings.shared.memory else { return }
                 guard let json = value as? String, let data = json.data(using: .utf8),
                       let page = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
                 let text = (page["text"] as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -400,6 +502,50 @@ final class BrowserModel: NSObject {
 // MARK: - Navigation
 
 extension BrowserModel: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard let tab = tab(for: webView) else { return }
+        tab.navigation = navigation
+        tab.loadID = UUID()
+        tab.loadError = nil
+        tab.slowLoad = false
+        tab.loading = true
+        tab.progress = 0
+        tab.loadWatchdog?.cancel()
+        let id = tab.loadID
+        let watchdog = DispatchWorkItem { [weak tab] in
+            guard let tab, tab.loadID == id, tab.loading else { return }
+            // Keep genuine long-running requests alive, but expose recovery controls.
+            tab.slowLoad = true
+        }
+        tab.loadWatchdog = watchdog
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: watchdog)
+    }
+
+    private func finishLoading(_ tab: Tab) {
+        tab.loading = false
+        tab.slowLoad = false
+        tab.loadWatchdog?.cancel()
+        tab.loadWatchdog = nil
+        tab.webView?.scrollView.refreshControl?.endRefreshing()
+    }
+
+    private func navigationFailed(_ webView: WKWebView, navigation: WKNavigation?, error: Error) {
+        guard let tab = tab(for: webView), navigation === tab.navigation else { return }
+        // A cancelled old navigation must not clear the new page's loading/error state.
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        finishLoading(tab)
+        tab.loadError = error.localizedDescription
+        if tab === current { barHidden = false }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(webView, navigation: navigation, error: error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(webView, navigation: navigation, error: error)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else {
             decisionHandler(.cancel)
@@ -431,19 +577,41 @@ extension BrowserModel: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard let tab = tab(for: webView), let url = webView.url?.absoluteString else { return }
+        guard let tab = tab(for: webView), navigation === tab.navigation, let url = webView.url?.absoluteString else { return }
+        finishLoading(tab)
+        tab.loadError = nil
+        let id = tab.loadID
         checkFill(tab)
         // Sign-in forms drawn by the page after loading are caught on a second look.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak tab] in
-            if let tab { self?.checkFill(tab) }
+            if let tab, tab.loadID == id, self?.current === tab { self?.checkFill(tab) }
         }
         remember(tab, url: url)
         libraryRevision += 1
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        // The page's process died; reload it rather than leave a blank view.
-        webView.reload()
+        guard let tab = tab(for: webView) else { return }
+        finishLoading(tab)
+        tab.needsReload = true
+        // Background tabs wait until selected. Repeated crashes never create a reload loop.
+        guard tab === current, !tab.home, UIApplication.shared.applicationState == .active else { return }
+        if tab.recoveryAttempts == 0 {
+            tab.recoveryAttempts += 1
+            tab.needsReload = false
+            tab.navigation = webView.reload()
+        } else {
+            tab.loadError = t("page_process_ended")
+            barHidden = false
+        }
+    }
+}
+
+private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
     }
 }
 
@@ -590,7 +758,8 @@ extension BrowserModel: UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // Only a scroll the reader is making by touch moves the bar. The bar floats over the page,
         // so hiding it never resizes the page and cannot set off a scroll of its own.
-        guard scrollView.isTracking else { return }
+        guard scrollView.isTracking, !UIAccessibility.isVoiceOverRunning,
+              current?.webView?.scrollView === scrollView else { return }
         let velocity = scrollView.panGestureRecognizer.velocity(in: scrollView).y
         let scrollable = scrollView.contentSize.height > scrollView.bounds.height * 1.3
         if velocity < -250, scrollView.contentOffset.y > 120, scrollable { if !barHidden { barHidden = true } }

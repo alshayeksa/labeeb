@@ -24,7 +24,12 @@ enum Scripts {
         for (var i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
         document.fonts.add(new FontFace('LabeebArabic', bytes.buffer, {weight: weight, unicodeRange: RANGE}));
       }
-      try { register('__REGULAR__', '400'); register('__BOLD__', '700'); } catch (e) { return; }
+      var fontsReady = false;
+      function prepareFonts() {
+        if (fontsReady) return;
+        fontsReady = true;
+        try { register('__REGULAR__', '400'); register('__BOLD__', '700'); } catch (e) {}
+      }
       var seen = new WeakSet(), budget = 6000;
       var pageHasDirection = !!document.documentElement.getAttribute('dir') || !!document.body.getAttribute('dir');
       function blockOf(el) {
@@ -37,6 +42,7 @@ enum Scripts {
       }
       function fix(el) {
         if (seen.has(el) || budget <= 0) return;
+        prepareFonts();
         seen.add(el); budget--;
         var cs = getComputedStyle(el);
         var first = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
@@ -46,20 +52,49 @@ enum Scripts {
           if (b && !b.hasAttribute('dir')) b.setAttribute('dir', 'auto');
         }
       }
-      function scan() {
-        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), node, count = 0;
-        while ((node = walker.nextNode()) && count++ < 20000) {
-          if (!AR.test(node.nodeValue)) continue;
-          var p = node.parentElement;
-          if (p && !/^(SCRIPT|STYLE|TEXTAREA|CODE|PRE)$/.test(p.tagName)) fix(p);
-        }
+      // Process only new subtrees, in bounded idle slices. A busy feed must not rescan the entire DOM.
+      var queue = [document.body], walker = null, scheduled = false, visited = 0;
+      function inspect(node) {
+        if (!node || !node.isConnected || !AR.test(node.nodeValue || '')) return;
+        var p = node.parentElement;
+        if (p && !p.closest('script,style,textarea,code,pre,[contenteditable=true]')) fix(p);
       }
-      scan();
-      var timer = null;
-      new MutationObserver(function(){
-        if (timer || budget <= 0) return;
-        timer = setTimeout(function(){ timer = null; scan(); }, 900);
-      }).observe(document.body, {childList: true, subtree: true});
+      function schedule() {
+        if (scheduled || document.hidden || budget <= 0 || visited >= 30000) return;
+        scheduled = true;
+        if (window.requestIdleCallback) requestIdleCallback(drain, {timeout: 1200});
+        else setTimeout(drain, 32);
+      }
+      function drain() {
+        scheduled = false;
+        if (document.hidden) return;
+        var start = performance.now(), count = 0;
+        while (budget > 0 && visited < 30000 && count++ < 200 && performance.now() - start < 6) {
+          if (!walker) {
+            var root = queue.shift();
+            if (!root) break;
+            if (!root.isConnected) continue;
+            if (root.nodeType === 3) { inspect(root); visited++; continue; }
+            walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          }
+          var node = walker.nextNode();
+          if (!node) { walker = null; continue; }
+          visited++;
+          inspect(node);
+        }
+        if (budget <= 0 || visited >= 30000) { observer.disconnect(); queue = []; walker = null; return; }
+        if (walker || queue.length) schedule();
+      }
+      var observer = new MutationObserver(function(records){
+        for (var i = 0; i < records.length && queue.length < 128; i++) {
+          var nodes = records[i].addedNodes;
+          for (var j = 0; j < nodes.length && queue.length < 128; j++) queue.push(nodes[j]);
+        }
+        schedule();
+      });
+      observer.observe(document.body, {childList: true, subtree: true});
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) schedule(); });
+      schedule();
     })()
     """#
         .replacingOccurrences(of: "__REGULAR__", with: fontData("Tajawal-Regular"))

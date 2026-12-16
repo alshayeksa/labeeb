@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.2"
+    MARKETING_VERSION: "0.1.3"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Labeeb:
@@ -49,3 +49,30 @@ targets:
         NSCameraUsageDescription: تطلب بعض المواقع استخدام الكاميرا، ولا تُفتح إلا بعد موافقتك لكل موقع.
         NSMicrophoneUsageDescription: تطلب بعض المواقع استخدام الميكروفون، ولا يُفتح إلا بعد موافقتك لكل موقع.
         NSFaceIDUsageDescription: يستخدم لبيب بصمة الوجه قبل تعبئة كلمات المرور المحفوظة أو إظهارها.
+  LabeebTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Labeeb
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  LabeebUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Labeeb
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Labeeb:
+    build:
+      targets:
+        Labeeb: all
+    test:
+      targets:
+        - LabeebTests
+        - LabeebUITests

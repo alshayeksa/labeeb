@@ -237,10 +237,10 @@ jobs:
   # deliberate click in App Store Connect.
   appstore:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.appstore }}
-    runs-on: xcode-27
+    runs-on: macos-15
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
 
@@ -257,6 +257,7 @@ jobs:
           fi
 
       - name: Photograph the app in both languages
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           APP=ios/build/Build/Products/Debug-iphonesimulator/Labeeb.app

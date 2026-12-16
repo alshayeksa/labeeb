@@ -39,6 +39,14 @@ final class BrowserUITests: XCTestCase {
         shot("english-tabs")
         app.buttons["Done"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.frame.width > app.frame.height
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        // Screen capture otherwise catches UIKit midway through its rotation animation.
+        let settled = expectation(description: "Rotation animation settled")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { settled.fulfill() }
+        wait(for: [settled], timeout: 3)
         shot("english-page-landscape")
         XCUIDevice.shared.orientation = .portrait
     }

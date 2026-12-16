@@ -1,0 +1,38 @@
+{
+  "version": "0.1.57",
+  "sourceCommit": "55da4620f7821a1bfe0f874b82a4fa5bb572e610",
+  "macosWorkflow": "https://github.com/alshayeksa/labeeb/actions/runs/49716421427",
+  "previousWebsiteDeployment": "6f2ee24c-7c40-40ec-875a-cdd1e5dd9f82",
+  "windows": [
+    {
+      "file": "Labeeb-0.1.57-Windows-x64-setup.exe",
+      "bytes": 5377540,
+      "sha256": "ab70deae570b9e0f85517c1a5a05743b056dd14b4343b87ee27519490d3cd657"
+    },
+    {
+      "file": "Labeeb-0.1.57-Windows-x64-portable.zip",
+      "bytes": 8192441,
+      "sha256": "128b3f7329910c3553d6ba3444201437526f1a5236e2ad6977d79cbf5bf4adf2"
+    },
+    {
+      "file": "Labeeb-0.1.57-Windows-x64-store.msix",
+      "bytes": 8506961,
+      "sha256": "523ade3ce8d97ddcf629f72450f51268c08b87f759dcf04825ac27b2267596c9"
+    }
+  ],
+  "macos": [
+    {
+      "file": "Labeeb_0.1.57_aarch64.dmg",
+      "bytes": 7599717,
+      "sha256": "6ee15b24c23d842ca8c7917bc045b7ef39a489ec4cb7e30e1acdeb99c45c0928",
+      "signedAndNotarized": true
+    },
+    {
+      "file": "Labeeb_0.1.57_x64.dmg",
+      "bytes": 7988460,
+      "sha256": "becb73a3fbd97335a410a68e371d16f6e0731ed077bdf4e3b4d0ebabe90d123d",
+      "signedAndNotarized": true
+    }
+  ],
+  "macosWorkflowConclusion": "success"
+}

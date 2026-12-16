@@ -226,7 +226,7 @@ struct MenuSheet: View {
                         }))
                         .padding(16)
                     }
-                    row(t("run_as_app"), "plus.app", enabled: web) { run { if let tab { model.installApp(from: tab) } } }
+                    row(t("run_as_app"), "plus.app", enabled: web && tab?.isPrivate != true) { run { if let tab { model.installApp(from: tab) } } }
                     row(t("reader_mode"), "book", enabled: web) {
                         act(.dismiss)
                         if let tab { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.openReader(tab) } }

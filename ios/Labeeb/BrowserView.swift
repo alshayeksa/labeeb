@@ -413,7 +413,7 @@ struct BrowserView: View {
             if let next = model.neighbour(of: tab, step: (value.translation.width > 0) != rtl ? -1 : 1) {
                 withAnimation(.snappy) { model.select(next) }
             }
-        })
+        }, including: editing ? .subviews : .all)
     }
 
     private var suggestionList: some View {
@@ -605,7 +605,7 @@ struct HomeView: View {
     var body: some View {
         // Reading the revision makes this screen redraw when bookmarks, apps or history change.
         let _ = model.libraryRevision
-        let apps = Store.shared.apps()
+        let apps = model.current?.isPrivate == true ? [] : Store.shared.apps()
         let sites = Array(Store.shared.bookmarks().prefix(7))
         let last = model.current?.isPrivate == true ? nil : Store.shared.lastHistory()
 

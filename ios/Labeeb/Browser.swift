@@ -47,6 +47,7 @@ final class Tab: Identifiable {
     @ObservationIgnored var observers: [NSKeyValueObservation] = []
     @ObservationIgnored var offer: Offer?
     @ObservationIgnored var navigation: WKNavigation?
+    @ObservationIgnored var requestedURL: String?
     @ObservationIgnored var loadID = UUID()
     @ObservationIgnored var loadWatchdog: DispatchWorkItem?
     @ObservationIgnored var needsReload = false
@@ -209,12 +210,13 @@ final class BrowserModel: NSObject {
 
     func reload(_ tab: Tab, fromOrigin: Bool = false) {
         guard !tab.home else { return }
+        let failed = tab.loadError != nil
         stop(tab)
         tab.loadError = nil
         tab.recoveryAttempts = 0
         tab.needsReload = false
         barHidden = false
-        guard let w = tab.webView, w.url != nil else {
+        guard !failed, let w = tab.webView, w.url != nil else {
             if let url = URL(string: tab.url) { loadRequest(URLRequest(url: url), in: tab) }
             return
         }
@@ -448,7 +450,7 @@ final class BrowserModel: NSObject {
     // MARK: Site apps
 
     func installApp(from tab: Tab) {
-        guard let w = tab.webView, Web.isWeb(tab.url) else { return }
+        guard !tab.isPrivate, let w = tab.webView, Web.isWeb(tab.url) else { return }
         let pageURL = tab.url
         w.evaluateJavaScript(Scripts.siteProbe) { [weak self] value, _ in
             let info = (value as? String).flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
@@ -534,6 +536,7 @@ extension BrowserModel: WKNavigationDelegate {
         // A cancelled old navigation must not clear the new page's loading/error state.
         guard (error as NSError).code != NSURLErrorCancelled else { return }
         finishLoading(tab)
+        tab.url = tab.requestedURL ?? tab.url
         tab.loadError = error.localizedDescription
         if tab === current { barHidden = false }
     }
@@ -553,6 +556,7 @@ extension BrowserModel: WKNavigationDelegate {
         }
         let scheme = (url.scheme ?? "").lowercased()
         if ["http", "https", "about", "blob", "data"].contains(scheme) {
+            if action.targetFrame?.isMainFrame == true { tab(for: webView)?.requestedURL = url.absoluteString }
             decisionHandler(action.shouldPerformDownload ? .download : .allow)
             return
         }
@@ -573,6 +577,7 @@ extension BrowserModel: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard let tab = tab(for: webView), let url = webView.url?.absoluteString else { return }
         tab.url = url
+        tab.requestedURL = url
         if !tab.isPrivate, Web.isWeb(url) { Store.shared.addHistory(url: url, title: webView.title ?? "") }
     }
 

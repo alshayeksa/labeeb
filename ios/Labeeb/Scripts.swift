@@ -161,7 +161,19 @@ enum Scripts {
     static let pageText = "(function(){return document.body ? document.body.innerText.slice(0, 12000) : ''})()"
 
     /// For Labeeb's memory. Sign-in pages return nothing.
-    static let memory = "(function(){if(!document.body||document.querySelector('input[type=password]'))return '';return JSON.stringify({title:document.title,text:document.body.innerText.slice(0,12000)})})()"
+    static let memory = #"""
+    (function(){
+      if (!document.body || document.hidden || document.querySelector('input[type=password]')) return '';
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), parts = [], length = 0, count = 0, node;
+      while (length < 12000 && count++ < 2500 && (node = walker.nextNode())) {
+        var parent = node.parentElement;
+        if (!parent || parent.closest('script,style,nav,footer,textarea,[hidden],[aria-hidden=true],[contenteditable=true]')) continue;
+        var text = (node.nodeValue || '').trim().slice(0, 12000 - length);
+        if (text) { parts.push(text); length += text.length + 1; }
+      }
+      return JSON.stringify({title: document.title, text: parts.join(' ').slice(0,12000)});
+    })()
+    """#
 
     static let siteProbe = #"""
     (function(){

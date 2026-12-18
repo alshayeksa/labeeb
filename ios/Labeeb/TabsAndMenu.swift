@@ -91,7 +91,7 @@ struct TabsView: View {
     }
 
     private func closeAll() {
-        withAnimation(.snappy) { for tab in shown { model.close(tab, allowEmpty: true) } }
+        withAnimation(.snappy) { model.closeAll(private: privateMode) }
     }
 
     private func done() {
@@ -216,7 +216,17 @@ struct MenuSheet: View {
                 }
 
                 VStack(spacing: 0) {
-                    row(t("run_as_app"), "plus.app", enabled: web) { run { if let tab { model.installApp(from: tab) } } }
+                    row(t("new_private_tab"), "hand.raised") { run { model.select(model.newTab(private: true)) } }
+                    row(t("reload_origin"), "arrow.clockwise", enabled: page) { run { if let tab { model.reload(tab, fromOrigin: true) } } }
+                    if let tab, page, settings.adBlocking {
+                        Toggle(t("block_ads_tab"), isOn: Binding(get: { tab.blocksAds }, set: { value in
+                            tab.blocksAds = value
+                            model.reload(tab)
+                            act(.dismiss)
+                        }))
+                        .padding(16)
+                    }
+                    row(t("run_as_app"), "plus.app", enabled: web && tab?.isPrivate != true) { run { if let tab { model.installApp(from: tab) } } }
                     row(t("reader_mode"), "book", enabled: web) {
                         act(.dismiss)
                         if let tab { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.openReader(tab) } }

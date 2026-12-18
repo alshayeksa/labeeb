@@ -11,6 +11,9 @@ struct LabeebApp: App {
                 .labeebEnvironment()
                 .onChange(of: phase) { _, now in
                     if now != .active { BrowserModel.shared.saveSession() }
+                    if now == .active, let tab = BrowserModel.shared.current, tab.needsReload {
+                        BrowserModel.shared.select(tab)
+                    }
                 }
         }
     }
@@ -75,10 +78,14 @@ struct BrowserView: View {
     @State private var address = ""
     @State private var suggestions: [Entry] = []
     @State private var chooseAccount = false
-    @FocusState private var focused: Bool
+    @State private var staged = false
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let barSpace: CGFloat = 78
+    private let barSpace: CGFloat = 132
+    private var privateMode: Bool { model.current?.isPrivate == true }
+    private var chromeTint: Color { privateMode ? Palette.privateAccent : Palette.accent }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -95,11 +102,30 @@ struct BrowserView: View {
                 .overlay(Capsule().stroke(Palette.line))
                 .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
                 .padding(.horizontal, 24)
-                .padding(.bottom, 110)
+                .padding(.bottom, barSpace + 20)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .overlay {
+            if privateMode, phase != .active {
+                ZStack {
+                    Palette.canvas.ignoresSafeArea()
+                    Label(t("private_home"), systemImage: "hand.raised.fill")
+                        .font(.title2.weight(.semibold)).foregroundStyle(Palette.privateAccent)
+                }
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: model.toast)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            model.releaseThumbnails()
+        }
+        .task(id: address) {
+            guard editing, !privateMode else { suggestions = []; return }
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, editing, !privateMode else { return }
+            let query = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            suggestions = query.isEmpty ? [] : Store.shared.suggest(query)
+        }
         .sheet(item: $panel) { panel in
             sheet(for: panel).labeebEnvironment()
         }
@@ -148,6 +174,26 @@ struct BrowserView: View {
                     .id(tab.id)
                     .ignoresSafeArea(.container, edges: .bottom)
                     .ignoresSafeArea(.keyboard)
+                    .overlay(alignment: .top) {
+                        if tab.loadError != nil || tab.slowLoad {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label(t(tab.loadError == nil ? "load_slow" : "load_failed"), systemImage: "exclamationmark.triangle")
+                                    .font(.subheadline.weight(.semibold))
+                                if let error = tab.loadError { Text(error).font(.footnote).lineLimit(3) }
+                                HStack {
+                                    Button(t("retry")) { model.reload(tab) }
+                                        .accessibilityIdentifier("retry-load")
+                                    if tab.loading {
+                                        Spacer()
+                                        Button(t("stop")) { model.stop(tab) }
+                                    }
+                                }
+                            }
+                            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                            .padding(12)
+                        }
+                    }
             }
         }
     }
@@ -174,48 +220,71 @@ struct BrowserView: View {
                         .padding(.vertical, 6)
                 }
                 .accessibilityLabel(t("show_bar"))
-                .background(Palette.canvas.opacity(0.96))
+                .background(.regularMaterial)
             } else {
                 bar
             }
         }
-        .animation(.snappy(duration: 0.25), value: model.barHidden)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.barHidden)
     }
 
     private var bar: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 4) {
             if let tab = model.current, tab.loading, !tab.home {
                 GeometryReader { geo in
-                    Rectangle().fill(Palette.accent).frame(width: geo.size.width * max(tab.progress, 0.05))
+                    Rectangle().fill(chromeTint).frame(width: geo.size.width * max(tab.progress, 0.05))
                 }
                 .frame(height: 2)
             } else {
                 Rectangle().fill(Palette.hairline).frame(height: 0.5)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
+                pill
                 if editing {
-                    pill
                     Button(t("cancel")) { endEditing() }
                         .font(.body)
-                } else {
+                        .frame(minHeight: 44)
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 6)
+            if !editing {
+                HStack(spacing: 12) {
                     navButtons
-                    pill
+                    Spacer(minLength: 0)
+                    Button {
+                        if let tab = model.current, let url = URL(string: tab.url) { share([url]) }
+                    } label: {
+                        Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                    }
+                    .disabled(model.current?.home != false)
+                    .accessibilityLabel(t("share"))
+                    Spacer(minLength: 0)
+                    Button { libraryTab = 0; panel = .library } label: {
+                        Image(systemName: "book").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(t("bookmarks"))
+                    Spacer(minLength: 0)
                     Button { openTabs() } label: {
                         Text(num(tabCount))
                             .font(.footnote.weight(.bold))
                             .frame(width: 26, height: 26)
                             .overlay(RoundedRectangle(cornerRadius: 7).stroke(lineWidth: 1.8))
-                            .frame(width: 40, height: 46)
+                            .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(t("tabs") + " " + num(tabCount))
+                    .accessibilityIdentifier("tabs-button")
+                    .contextMenu {
+                        Button(t("new_tab"), systemImage: "plus") { model.select(model.newTab(private: false)) }
+                        Button(t("new_private_tab"), systemImage: "hand.raised") { model.select(model.newTab(private: true)) }
+                    }
                 }
+                .font(.title3)
+                .padding(.horizontal, 16)
             }
-            .foregroundStyle(Palette.text)
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
         }
-        .background(Palette.canvas.opacity(0.96))
+        .foregroundStyle(chromeTint)
+        .padding(.bottom, 6)
+        .background(.regularMaterial)
     }
 
     /// Back and forward in their own capsule at the leading edge, one tap away. They dim rather than
@@ -226,7 +295,7 @@ struct BrowserView: View {
         let list = page ? tab?.webView?.backForwardList : nil
         // Reading these keeps the lists fresh: they change with every navigation.
         _ = tab?.url; _ = tab?.canGoBack
-        return HStack(spacing: 0) {
+        return HStack(spacing: 14) {
             navButton("chevron.backward", t("back"), enabled: page, items: (list?.backList ?? []).reversed(), home: true) {
                 if let tab { model.goBack(tab) }
             }
@@ -234,13 +303,18 @@ struct BrowserView: View {
                 if let tab { model.goForward(tab) }
             }
         }
-        .padding(.horizontal, 2)
         .frame(height: 46)
-        .background(Palette.surface, in: Capsule())
     }
 
     private func navButton(_ icon: String, _ label: String, enabled: Bool, items: [WKBackForwardListItem], home: Bool, action: @escaping () -> Void) -> some View {
-        Menu {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(chromeTint)
+                .frame(width: 44, height: 46)
+                .contentShape(Rectangle())
+        }
+        .contextMenu {
             ForEach(items, id: \.self) { item in
                 Button(item.title?.isEmpty == false ? item.title! : Web.host(item.url.absoluteString)) {
                     model.current?.webView?.go(to: item)
@@ -250,16 +324,8 @@ struct BrowserView: View {
             if home {
                 Button { model.current?.home = true } label: { Label(t("home_tab"), systemImage: "house") }
             }
-        } label: {
-            Image(systemName: icon)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.text)
-                .frame(width: 36, height: 46)
-                .contentShape(Rectangle())
-        } primaryAction: {
-            action()
         }
-        .tint(Palette.text)
+        .tint(chromeTint)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)
@@ -269,10 +335,11 @@ struct BrowserView: View {
     private var menuButton: some View {
         Button { panel = .menu } label: {
             Image(systemName: "line.3.horizontal").font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-                .frame(width: 32, height: 40)
+                .frame(width: 44, height: 46)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(t("menu"))
+        .accessibilityIdentifier("page-menu")
     }
 
     private var tabCount: Int {
@@ -284,56 +351,75 @@ struct BrowserView: View {
         HStack(spacing: editing ? 6 : 4) {
             if editing {
                 Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
-                TextField(t("address_hint"), text: $address)
-                    .focused($focused)
-                    .submitLabel(.go)
-                    .keyboardType(.webSearch)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { if !address.trimmingCharacters(in: .whitespaces).isEmpty { load(address) } else { endEditing() } }
-                    .onChange(of: address) { _, text in
-                        let q = text.trimmingCharacters(in: .whitespaces)
-                        suggestions = q.isEmpty || model.current?.isPrivate == true ? [] : Store.shared.suggest(q)
-                    }
+                AddressField(text: $address, placeholder: t("address_hint"), isPrivate: privateMode) {
+                    if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { load(address) } else { endEditing() }
+                }
                 if !address.isEmpty {
                     Button { address = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.muted) }
+                        .frame(width: 44, height: 46)
                         .accessibilityLabel(t("clear"))
                 }
             } else if let tab = model.current, !tab.home {
                 menuButton
-                Spacer(minLength: 0)
-                // A lock marks an encrypted connection; a warning marks plain HTTP.
-                Image(systemName: tab.url.hasPrefix("https://") ? "lock.fill" : "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(tab.url.hasPrefix("https://") ? Palette.accent : Palette.warn)
-                    .accessibilityLabel(tab.url.hasPrefix("https://") ? "" : t("not_secure"))
-                // A host too long for the pill loses its beginning, keeping the site's own name in view.
-                Text(Web.host(tab.url).isEmpty ? tab.url : Web.host(tab.url))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .minimumScaleFactor(0.85)
-                    .environment(\.layoutDirection, .leftToRight)
-                Spacer(minLength: 0)
+                Button(action: beginEditing) {
+                    HStack(spacing: 4) {
+                        if privateMode {
+                            Image(systemName: "hand.raised.fill").font(.caption).foregroundStyle(Palette.privateAccent)
+                                .accessibilityLabel(t("tabs_private"))
+                        }
+                        Spacer(minLength: 0)
+                        // A lock marks an encrypted connection; a warning marks plain HTTP.
+                        Image(systemName: tab.url.hasPrefix("https://") ? "lock.fill" : "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(tab.url.hasPrefix("https://") ? Palette.accent : Palette.warn)
+                            .accessibilityLabel(tab.url.hasPrefix("https://") ? "" : t("not_secure"))
+                        // A host too long for the pill loses its beginning, keeping the site's own name in view.
+                        Text(Web.host(tab.url).isEmpty ? tab.url : Web.host(tab.url))
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                            .minimumScaleFactor(0.85)
+                            .environment(\.layoutDirection, .leftToRight)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("address-bar")
+                .accessibilityLabel(t("address_hint") + ": " + tab.url)
                 Button {
-                    if tab.loading { tab.webView?.stopLoading() } else { tab.webView?.reload() }
+                    if tab.loading { model.stop(tab) } else { model.reload(tab) }
                 } label: {
                     Image(systemName: tab.loading ? "xmark" : "arrow.clockwise").font(.subheadline.weight(.medium)).foregroundStyle(Palette.muted)
-                        .frame(width: 32, height: 40)
+                        .frame(width: 44, height: 46)
                 }
                 .accessibilityLabel(t(tab.loading ? "stop" : "reload"))
+                .accessibilityIdentifier("reload-stop")
+                .contextMenu {
+                    Button(t("reload_origin")) { model.reload(tab, fromOrigin: true) }
+                }
             } else {
                 menuButton
-                Text(t("address_hint")).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
+                Button(action: beginEditing) {
+                    HStack {
+                        if privateMode { Image(systemName: "hand.raised.fill").foregroundStyle(Palette.privateAccent) }
+                        Text(t("address_hint")).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.85)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("address-bar")
             }
         }
         .font(.callout)
         .padding(.horizontal, editing ? 14 : 6)
         .frame(height: 46)
         .frame(maxWidth: .infinity)
-        .background(Palette.surface, in: Capsule())
+        .background(privateMode ? Palette.privateAccent.opacity(0.12) : Palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(privateMode ? Palette.privateAccent.opacity(0.4) : Palette.hairline))
         .contentShape(Capsule())
-        .onTapGesture { if !editing { beginEditing() } }
         // Swiping sideways on the address pill moves to the neighbouring tab.
         .gesture(DragGesture(minimumDistance: 30).onEnded { value in
             guard !editing, abs(value.translation.width) > 60, abs(value.translation.width) > abs(value.translation.height) * 1.5,
@@ -342,7 +428,7 @@ struct BrowserView: View {
             if let next = model.neighbour(of: tab, step: (value.translation.width > 0) != rtl ? -1 : 1) {
                 withAnimation(.snappy) { model.select(next) }
             }
-        })
+        }, including: editing ? .subviews : .all)
     }
 
     private var suggestionList: some View {
@@ -381,17 +467,18 @@ struct BrowserView: View {
         suggestions = []
         model.barHidden = false
         editing = true
-        focused = true
     }
 
     private func endEditing() {
-        focused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         editing = false
         suggestions = []
     }
 
     private func openTabs() {
-        if let tab = model.current { model.snapshot(tab) { showTabs = true } } else { showTabs = true }
+        endEditing()
+        if let tab = model.current { model.snapshot(tab) {} }
+        showTabs = true
     }
 
     // MARK: Sheets
@@ -445,7 +532,17 @@ struct BrowserView: View {
 
     /// The build launches the app once per screen with `-shot <name>` and photographs it.
     private func stage() {
+        guard !staged else { return }
+        staged = true
         let args = ProcessInfo.processInfo.arguments
+        #if DEBUG
+        if args.contains("-ui-testing") {
+            model.closeAll(private: true)
+            model.closeAll(private: false)
+            model.ensureTab()
+            return
+        }
+        #endif
         guard let i = args.firstIndex(of: "-shot"), args.indices.contains(i + 1) else { return }
         let sample = "https://ar.wikipedia.org/wiki/%D8%AE%D8%B7_%D8%B9%D8%B1%D8%A8%D9%8A"
         func later(_ seconds: Double, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work) }
@@ -525,7 +622,7 @@ struct HomeView: View {
     var body: some View {
         // Reading the revision makes this screen redraw when bookmarks, apps or history change.
         let _ = model.libraryRevision
-        let apps = Store.shared.apps()
+        let apps = model.current?.isPrivate == true ? [] : Store.shared.apps()
         let sites = Array(Store.shared.bookmarks().prefix(7))
         let last = model.current?.isPrivate == true ? nil : Store.shared.lastHistory()
 
@@ -543,8 +640,8 @@ struct HomeView: View {
                     }
                 }
 
-                Text(t("home_title")).font(.tajawal(27, bold: true)).padding(.top, 30)
-                Text(t("home_sub")).font(.subheadline).foregroundStyle(Palette.muted).padding(.top, 4)
+                Text(t(model.current?.isPrivate == true ? "private_home" : "home_title")).font(.tajawal(27, bold: true)).padding(.top, 30)
+                Text(t(model.current?.isPrivate == true ? "private_hint" : "home_sub")).font(.subheadline).foregroundStyle(Palette.muted).padding(.top, 4)
 
                 if !apps.isEmpty {
                     label(t("your_apps")).padding(.top, 28)

@@ -1,0 +1,53 @@
+name: iOS browser verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [improve/ios-browser-0.1.3]
+    paths: ["ios/**", ".github/workflows/ios-verify.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project and select simulator
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+          xcodebuild -version
+          xcrun simctl list devices available -j > devices.json
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json
+          devices = json.load(open('devices.json'))['devices']
+          iphones = [d for group in devices.values() for d in group if d['isAvailable'] and 'iPhone' in d['name']]
+          preferred = next((d for d in iphones if d['name'] in ['iPhone 16', 'iPhone 17']), iphones[0])
+          print('SIMULATOR_ID=' + preferred['udid'])
+          print('SIMULATOR_NAME=' + preferred['name'])
+          PY
+      - name: Native tests and screenshots
+        run: |
+          python3 ios/TestsSupport/server.py > /tmp/labeeb-fixture.log 2>&1 &
+          xcrun simctl boot "$SIMULATOR_ID"
+          xcrun simctl bootstatus "$SIMULATOR_ID" -b
+          xcrun simctl status_bar "$SIMULATOR_ID" override --time '9:41' --batteryState charged --batteryLevel 100
+          set -o pipefail
+          xcodebuild -project ios/Labeeb.xcodeproj -scheme Labeeb -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -parallel-testing-enabled NO -derivedDataPath ios/build \
+            -resultBundlePath ios/Verification.xcresult CODE_SIGNING_ALLOWED=NO test 2>&1 | tee ios/verification.log
+      - name: Export screenshots
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path ios/Verification.xcresult --output-path ios/screenshots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-browser-verification
+          path: |
+            ios/verification.log
+            ios/Verification.xcresult
+            ios/screenshots
+            ios/build/Build/Products/Debug-iphonesimulator/Labeeb.app
+          retention-days: 7

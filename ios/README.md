@@ -37,6 +37,20 @@ then launches the app once per screen with `-shot <name>` and uploads the pictur
 
 ## What is in it
 
+Version 0.1.3 adds a two-row bottom toolbar with a wide address field, separate navigation/share/library/tab controls, native material backgrounds, and a purple private-browsing indicator. Entering address editing selects the whole URL once; later taps retain normal caret editing. The default theme follows the system unless the user has selected a theme.
+
+Reload stops the previous request, pull-to-refresh follows WebKit's actual completion/failure, and errors offer retry. Long requests show recovery controls after 25 seconds without forcibly cancelling legitimate loads. A terminated background web process reloads only when selected; repeated foreground termination does not trigger an infinite reload loop. Tab previews no longer delay opening the tab grid, private tabs do not create preview images, and a memory warning releases preview images without discarding forms or navigation history.
+
+Optional lightweight content blocking uses compiled WebKit rules for common third-party advertising domains. It is not a comprehensive filter subscription. The setting can be disabled globally or for the current tab. Top-level documents are excluded. Arabic page repair runs in bounded idle slices over added subtrees, and automatic memory extraction has node and output limits.
+
+### Verification
+
+`iOS browser verification` (`.github/workflows/ios-verify.yml`) builds and runs the native unit/integration and UI tests on a macOS runner. Tests use a loopback HTTP fixture, not third-party accounts. The workflow exports screenshots and an unsigned simulator app; it does not upload to TestFlight or submit to App Store review.
+
+For local native testing on a Mac, start `python3 ios/TestsSupport/server.py`, generate the project with XcodeGen, then run the `Labeeb` scheme's tests on an iPhone simulator. On Windows or Mac, after installing the root development dependencies, run `node --test ios/TestsSupport/verify-scripts.cjs` for bounded page-script checks.
+
+Implementation references: [WKWebView navigation and reload](https://developer.apple.com/documentation/webkit/wkwebview), [compiled content rules](https://developer.apple.com/documentation/webkit/wkcontentrulelist).
+
 Tabs with session restore and private tabs (a non-persistent data store), a floating bottom address bar that
 tucks away while reading, pull to refresh, find in page, desktop site, downloads, bookmarks, history, Labeeb
 Memory, the Arabic web fixer, reading mode with Hijri dates and side-by-side translation, the assistant, a

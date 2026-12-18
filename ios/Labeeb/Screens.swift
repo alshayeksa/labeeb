@@ -408,6 +408,9 @@ struct SettingsView: View {
                 } header: { Text(t("section_assistant")) } footer: { Text(t("ai_key") + ": " + t(hasKey ? "key_saved" : "key_missing")) }
 
                 Section(t("section_privacy")) {
+                    Toggle(t("block_ads"), isOn: $settings.adBlocking)
+                        .onChange(of: settings.adBlocking) { _, _ in model.updateContentBlocking() }
+                    Text(t("block_ads_note")).font(.footnote).foregroundStyle(Palette.muted)
                     Button(t("clear_history"), role: .destructive) { confirm = "history" }
                     Button(t("clear_site_data"), role: .destructive) { confirm = "sites" }
                 }

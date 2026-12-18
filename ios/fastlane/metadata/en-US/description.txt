@@ -1,7 +1,7 @@
-Labeeb is a web browser designed for Arabic first, and fully usable in English. The interface runs right to left, the type is a clear Arabic face, and the controls sit within reach of your thumb in a single bottom bar.
+Labeeb is a web browser designed for Arabic first, and fully usable in English. The interface runs right to left, the type is a clear Arabic face, and the controls sit within reach of your thumb in the bottom toolbar.
 
 Comfortable browsing
-• Normal and private tabs, with a preview of each tab and swipe to close.
+• Normal and private tabs, with previews for normal tabs and swipe to close.
 • One address bar for searching and opening sites, with suggestions from your history and bookmarks.
 • Bookmarks, history and downloads in one library.
 • Find in page, desktop site, and dark or light appearance.

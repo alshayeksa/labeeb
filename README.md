@@ -7,10 +7,13 @@
 | Platform | Download |
 | --- | --- |
 | Windows | [Get it from Microsoft Store](https://apps.microsoft.com/detail/9N7MHHW7XG45?hl=en-us&gl=SA&ocid=pdpshare) |
-| macOS (Apple Silicon: M1 and later) | [Labeeb_0.1.56_aarch64.dmg](https://labeeb.alshaye.ai/downloads/Labeeb_0.1.56_aarch64.dmg) |
-| macOS (Intel) | [Labeeb_0.1.56_x64.dmg](https://labeeb.alshaye.ai/downloads/Labeeb_0.1.56_x64.dmg) |
+| Windows x64 (direct installer) | [Labeeb 0.1.57](https://labeeb.alshaye.ai/downloads/Labeeb-0.1.57-Windows-x64-setup.exe) |
+| macOS (Apple Silicon: M1 and later) | [Labeeb_0.1.57_aarch64.dmg](https://labeeb.alshaye.ai/downloads/Labeeb_0.1.57_aarch64.dmg) |
+| macOS (Intel) | [Labeeb_0.1.57_x64.dmg](https://labeeb.alshaye.ai/downloads/Labeeb_0.1.57_x64.dmg) |
 
 The macOS builds are signed with a Developer ID certificate, notarized by Apple and require macOS 12 or later. To check which Mac you have, open the Apple menu and choose **About This Mac**.
+
+The direct Windows installer is unsigned. Microsoft Store releases are updated separately; building the MSIX does not publish it to the Store.
 
 Arabic-first Windows/macOS desktop browser using Tauri 2, React, TypeScript, Rust and local Tajawal fonts. The language switch is beside the logo.
 

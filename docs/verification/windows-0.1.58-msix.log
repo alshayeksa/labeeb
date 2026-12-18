@@ -1,0 +1,29 @@
+Microsoft (R) MakeAppx Tool
+Version 10.0.26100.9457
+Copyright (C) Microsoft. All rights reserved.
+
+The path (/p) parameter is: "\\?\D:\projects\labeeb\artifacts\Labeeb-0.1.58-Windows-x64-store.msix"
+The content directory (/d) parameter is: "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo"
+Enumerating files from directory "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo"
+Packing 19 file(s) in "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo" (content directory) to "\\?\D:\projects\labeeb\artifacts\Labeeb-0.1.58-Windows-x64-store.msix" (output file name).
+Memory limit defaulting to 16902991872 bytes.
+Using "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\AppxManifest.xml" as the manifest for the package.
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\video-tools\Node-LICENSE.txt" as a payload file.  Its path in the package will be "licenses\video-tools\Node-LICENSE.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\video-tools\yt-dlp-LICENSES.txt" as a payload file.  Its path in the package will be "licenses\video-tools\yt-dlp-LICENSES.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\video-tools\yt-dlp-LICENSE.txt" as a payload file.  Its path in the package will be "licenses\video-tools\yt-dlp-LICENSE.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\video-tools\GPL-3.0.txt" as a payload file.  Its path in the package will be "licenses\video-tools\GPL-3.0.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\video-tools\FFmpeg-LICENSE.txt" as a payload file.  Its path in the package will be "licenses\video-tools\FFmpeg-LICENSE.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\video-tools\VERSIONS.txt" as a payload file.  Its path in the package will be "licenses\video-tools\VERSIONS.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\Obscura-APACHE-2.0.txt" as a payload file.  Its path in the package will be "licenses\Obscura-APACHE-2.0.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\Tajawal-OFL.txt" as a payload file.  Its path in the package will be "licenses\Tajawal-OFL.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\LICENSE" as a payload file.  Its path in the package will be "LICENSE".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\Frontend-dependencies.txt" as a payload file.  Its path in the package will be "licenses\Frontend-dependencies.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\tauri-plugin-frame-MIT.txt" as a payload file.  Its path in the package will be "licenses\tauri-plugin-frame-MIT.txt".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\licenses\video-tools\README.md" as a payload file.  Its path in the package will be "licenses\video-tools\README.md".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\THIRD_PARTY_NOTICES.md" as a payload file.  Its path in the package will be "THIRD_PARTY_NOTICES.md".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\Assets\Square44x44Logo.png" as a payload file.  Its path in the package will be "Assets\Square44x44Logo.png".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\Assets\Square150x150Logo.png" as a payload file.  Its path in the package will be "Assets\Square150x150Logo.png".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\Assets\StoreLogo.png" as a payload file.  Its path in the package will be "Assets\StoreLogo.png".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\labeeb-agent.exe" as a payload file.  Its path in the package will be "labeeb-agent.exe".
+Processing "\\?\D:\projects\labeeb\artifacts\msix-stage-rplneeeo\labeeb-browser.exe" as a payload file.  Its path in the package will be "labeeb-browser.exe".
+Package creation succeeded.

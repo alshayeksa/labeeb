@@ -1,0 +1,14 @@
+{
+ "kind": "launch",
+ "fps": 60,
+ "width": 1080,
+ "height": 1920,
+ "duration": 28.8,
+ "bpm": 75.0,
+ "voice": null,
+ "beats": [],
+ "words": [],
+ "sounds": [],
+ "targets": {},
+ "sound_file": "media/sound.wav"
+}

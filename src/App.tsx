@@ -1,6 +1,7 @@
 import labeebLogo from "./assets/labeeb-logo.png";
 import labeebMark from "./assets/labeeb-mark.png";
 import VideoDownloads from "./VideoDownloads";
+import DownloadsList from "./DownloadsList";
 import { isVideoSite, videoKind } from "./video";
 import VideoOffer from "./VideoOffer";
 import PasswordPrompts from "./PasswordPrompts";
@@ -64,6 +65,7 @@ export default function App() {
   }, []);
   const m = useBrowser(),
     { t, snapshot, activeTab } = m;
+  const privateWindow = snapshot.privateWindow === true;
   const [fullscreenControls, setFullscreenControls] = useState(false);
   // On macOS the green window button enters full screen, so people use it to enlarge the
   // window: tabs and controls stay visible there. Elsewhere F11 gives the page the screen.
@@ -88,6 +90,15 @@ export default function App() {
     return ()=>{disposed=true;stop?.();};
   }, [m.isNative]);
   const assistantTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!m.isNative) return;
+    let disposed = false; let stop: (()=>void) | undefined;
+    void listen("private-mode-error", () => m.notify(m.locale === "ar"
+      ? "تعذر تشغيل الصفحة بوضع خفي آمن. حدّث WebView2 ثم أعد المحاولة."
+      : "The page could not start in private mode. Update WebView2 and try again.", true))
+      .then(fn => { if (disposed) fn(); else stop = fn; }).catch(() => {});
+    return () => { disposed = true; stop?.(); };
+  }, [m.isNative, m.locale, m.notify]);
   const [assistantOpen, setAssistantOpen] = useState(false),
     [address, setAddress] = useState(""),
     [homeAddress, setHomeAddress] = useState(""),
@@ -107,11 +118,20 @@ export default function App() {
   const showSuggestions = suggestionsOpen && suggestions.length > 0;
   const navigateAddress = (value: string) => { setFullscreenControls(false); setSuggestionsOpen(false); setSelectedSuggestion(-1); void m.navigate(value); };
   const addressRef = useRef<HTMLInputElement>(null),
+    selectAddressOnMouseUp = useRef(false),
+    addressLostWindowFocus = useRef(false),
     browserRef = useRef<HTMLDivElement>(null),
     modalRef = useRef<HTMLElement>(null),
     toastRef = useRef<HTMLDivElement>(null),
-    lastAddressContext = useRef({ id: null as string | null, url: "" });
+    lastAddressContext = useRef({ id: null as string | null, url: "", loading: false });
   const emptyBrowser = !activeTab || activeTab.url === "about:blank";
+  useEffect(() => {
+    // Native page webviews can take focus while this document still reports the
+    // address as its activeElement. The next address click must select it again.
+    const blur = () => { addressLostWindowFocus.current = true; };
+    window.addEventListener("blur", blur);
+    return () => window.removeEventListener("blur", blur);
+  }, []);
   // The star is filled while the page being viewed is in Bookmarks.
   const bookmark = useMemo(() => {
     if (!activeTab || activeTab.url === "about:blank") return undefined;
@@ -134,16 +154,18 @@ export default function App() {
   }, [t, activeTab?.title, m.section]);
   useEffect(() => {
     const url = activeTab?.url || "";
+    const finished = lastAddressContext.current.loading && !activeTab?.loading;
     if (
+      finished ||
       lastAddressContext.current.url !== url ||
       lastAddressContext.current.id !== snapshot.activeTabId
     ) {
-      lastAddressContext.current = { id: snapshot.activeTabId, url };
       setAddress(url === "about:blank" ? "" : displayAddress(url));
       setSuggestionsOpen(false);
       setSelectedSuggestion(-1);
     }
-  }, [activeTab?.url, snapshot.activeTabId]);
+    lastAddressContext.current = { id: snapshot.activeTabId, url, loading: !!activeTab?.loading };
+  }, [activeTab?.url, activeTab?.loading, snapshot.activeTabId]);
   useEffect(() => {
     if (selectedSuggestion >= suggestions.length) setSelectedSuggestion(-1);
   }, [suggestions.length, selectedSuggestion]);
@@ -199,6 +221,8 @@ export default function App() {
     if (key === "f11" && !ctrl && !shift && !alt) { void m.run("window_fullscreen_toggle"); return true; }
     if ((ctrl && !alt && key === "l") || (alt && key === "d") || key === "f6") { focusAddress(); return true; }
     if (ctrl && !alt) {
+      if (key === "n" && shift) { void m.run("private_window_open"); return true; }
+      if (privateWindow && (key === "h" || key === "d" || (key === "t" && shift))) return true;
       if (key === "t") { if (shift) { m.setSection("browser"); void m.run("tab_reopen"); } else void newTab(); return true; }
       if (key === "w") { if (activeTab) void m.run("tab_close", { id: activeTab.id }); return true; }
       if (key === "tab" || /^[1-9]$/.test(key)) {
@@ -213,7 +237,8 @@ export default function App() {
       if (key === "d") { if (activeTab && !emptyBrowser) void m.run("bookmark_add", { url: activeTab.url, title: activeTab.title }); return true; }
       if (["+", "=", "-", "0"].includes(key)) { zoom(key === "0" ? 0 : key === "-" ? -1 : 1); return true; }
     }
-    const action = (ctrl && key === "r") || key === "f5" ? "reload"
+    const reloadKey = !alt && ((ctrl && key === "r") || key === "f5");
+    const action = reloadKey ? (shift || (ctrl && key === "f5") ? "reload-hard" : "reload")
       : alt && key === "arrowleft" ? "back" : alt && key === "arrowright" ? "forward" : null;
     if (action) { if (activeTab) void m.run("tab_action", { id: activeTab.id, action }); return true; }
     return false;
@@ -334,7 +359,7 @@ export default function App() {
     if (activeTab) void m.run("tab_action", { id: activeTab.id, action });
   };
   return (
-    <div className={`app-shell ${immersive ? "immersive" : ""}${overlay ? " window-buttons" : ""}${windowControls && !snapshot.fullscreen ? " window-controls-shown" : ""}`} dir={m.locale === "ar" ? "rtl" : "ltr"}>
+    <div className={`app-shell ${immersive ? "immersive" : ""}${privateWindow ? " private-window" : ""}${overlay ? " window-buttons" : ""}${windowControls && !snapshot.fullscreen ? " window-controls-shown" : ""}`} dir={m.locale === "ar" ? "rtl" : "ltr"}>
       {/* The tab bar keeps one arrangement in every language: mark, tabs, then the window buttons on the right. */}
       <header className="titlebar" dir="ltr" hidden={immersive} onMouseDown={dragWindow}>
         {/* macOS hides its window buttons in full screen, so the shell draws them there. */}
@@ -347,6 +372,7 @@ export default function App() {
           <img src={labeebMark} alt="" width={24} height={24} draggable={false} />
         </span>
         <TabStrip tabs={snapshot.tabs} activeId={snapshot.activeTabId} locale={m.locale} t={t} onSelect={selectTab} onClose={closeTab} onMove={moveTab} onNew={newTab} showingBrowser={m.section === "browser"}/>
+        {privateWindow && <span className="private-badge" dir={ar ? "rtl" : "ltr"}><Moon size={15}/>{ar ? "تصفح خفي" : "Private"}</span>}
         {windowControls && <WindowControls maximized={!!snapshot.maximized} hidden={immersive || !!snapshot.fullscreen} t={t}/>}
       </header>
       <div className="toolbar" hidden={immersive}>
@@ -354,21 +380,21 @@ export default function App() {
         <div className="navigation-buttons">
           <IconButton
             label={t("back")}
-            disabled={!activeTab || m.busy}
+            disabled={!activeTab || activeTab.canGoBack === false}
             onClick={() => nav("back")}
           >
-            <ArrowRight size={18} className="rtl-icon" />
+            <ArrowLeft size={18} />
           </IconButton>
           <IconButton
             label={t("forward")}
-            disabled={!activeTab || m.busy}
+            disabled={!activeTab || activeTab.canGoForward === false}
             onClick={() => nav("forward")}
           >
-            <ArrowLeft size={18} className="rtl-icon" />
+            <ArrowRight size={18} />
           </IconButton>
           <IconButton
             label={t(activeTab?.loading ? "stop" : "reload")}
-            disabled={!activeTab || m.busy}
+            disabled={!activeTab}
             onClick={() => nav(activeTab?.loading ? "stop" : "reload")}
           >
             {activeTab?.loading ? <X size={17} /> : <RefreshCw size={16} />}
@@ -408,9 +434,21 @@ export default function App() {
               }
             }}
             value={address}
+            onMouseDown={(event) => {
+              selectAddressOnMouseUp.current = event.button === 0 &&
+                (addressLostWindowFocus.current || document.activeElement !== event.currentTarget);
+            }}
+            onMouseUp={(event) => {
+              if (selectAddressOnMouseUp.current && event.button === 0) {
+                event.preventDefault();
+                event.currentTarget.select();
+              }
+              selectAddressOnMouseUp.current = false;
+              addressLostWindowFocus.current = false;
+            }}
             onChange={(event) => { setAddress(event.target.value); setSuggestionsOpen(true); setSelectedSuggestion(-1); }}
-            onFocus={() => { setSuggestionsOpen(true); setSelectedSuggestion(-1); }}
-            onBlur={() => setSuggestionsOpen(false)}
+            onFocus={(event) => { event.currentTarget.select(); setSuggestionsOpen(true); setSelectedSuggestion(-1); }}
+            onBlur={() => { selectAddressOnMouseUp.current = false; setSuggestionsOpen(false); }}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={showSuggestions}
@@ -432,7 +470,7 @@ export default function App() {
           </button>
           {activeTab && !emptyBrowser && Math.round((activeTab.zoom ?? 1) * 100) !== 100 && <button type="button" className="zoom-chip" dir="ltr" disabled={m.busy} onClick={() => zoom(0)}
             title={ar ? "أعد الصفحة إلى حجمها الأصلي (Ctrl+0)" : "Reset the page to its original size (Ctrl+0)"}>{Math.round((activeTab.zoom ?? 1) * 100)}%</button>}
-          <span className={`bookmark-star ${bookmark ? "saved" : ""}`}>
+          {!privateWindow && <span className={`bookmark-star ${bookmark ? "saved" : ""}`}>
             <IconButton
               label={bookmark ? (m.locale === "ar" ? "في المفضلة — اضغط للإزالة" : "Bookmarked — click to remove") : t("addBookmark")}
               disabled={!activeTab || emptyBrowser || m.busy}
@@ -445,7 +483,7 @@ export default function App() {
             >
               <Star size={16} fill={bookmark ? "currentColor" : "none"} />
             </IconButton>
-          </span>
+          </span>}
           {showSuggestions && <div className="address-suggestions" ref={suggestionRef}>
             <div className="suggestions-heading">{m.locale === "ar" ? "من سجلك ومفضلتك" : "From your history and bookmarks"}<span>↑ ↓ · Enter</span></div>
             <div role="listbox" id="address-suggestions" aria-label={m.locale === "ar" ? "اقتراحات العنوان" : "Address suggestions"}>
@@ -464,15 +502,15 @@ export default function App() {
           onClick={() => void m.run("agent_set_enabled", { enabled: false }, ar ? "أُوقف تحكم الوكلاء في المتصفح." : "Agent control of the browser was stopped.")}>
           <Bot size={16}/><span>{ar ? "وكيل يتصفح · إيقاف" : "Agent browsing · Stop"}</span>
         </button>}
-        {activeTab && m.section === "browser" && isVideoSite(activeTab.url) && <button type="button" className="video-get" disabled={m.busy}
+        {!privateWindow && activeTab && m.section === "browser" && isVideoSite(activeTab.url) && <button type="button" className="video-get" disabled={m.busy}
           title={ar ? "تحميل الفيديو المعروض في هذه الصفحة" : "Download the video on this page"}
           aria-label={ar ? "تحميل الفيديو" : "Download video"}
           onClick={() => { const kind = videoKind(activeTab.url); if (kind) setVideoOffer({ url: activeTab.url, kind, tabId: activeTab.id }); }}>
           <ArrowDownToLine size={16}/><span>{ar ? "تحميل الفيديو" : "Get video"}</span>
         </button>}
-        {snapshot.settings.passwordSaveSupported && <IconButton label={ar ? "تعبئة من خزنة لبيب" : "Fill from Labeeb’s vault"} disabled={!m.isNative || !activeTab?.url.startsWith("https://") || m.section !== "browser"} onClick={() => setPasswordFillTab(activeTab?.id ?? null)}><KeyRound size={18}/></IconButton>}
+        {!privateWindow && snapshot.settings.passwordSaveSupported && <IconButton label={ar ? "تعبئة من خزنة لبيب" : "Fill from Labeeb’s vault"} disabled={!m.isNative || !activeTab?.url.startsWith("https://") || m.section !== "browser"} onClick={() => setPasswordFillTab(activeTab?.id ?? null)}><KeyRound size={18}/></IconButton>}
         <nav className="top-nav" aria-label={ar ? "صفحات لبيب" : "Labeeb pages"}>
-          {topNav.map(({key, icon: Icon}) => {
+          {topNav.filter(({key}) => !privateWindow || key === "downloads" || key === "about").map(({key, icon: Icon}) => {
             const current = m.section === key;
             return <button key={key} type="button" title={t(key)} aria-label={t(key)} aria-current={current ? "page" : undefined}
               className={`icon-button nav-button${current ? " selected" : ""}${key === "downloads" && downloadFlash ? " download-flash" : ""}`}
@@ -483,7 +521,7 @@ export default function App() {
           })}
         </nav>
         <IconButton label={ar ? "أدوات إضافية" : "More tools"} active={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}><MoreHorizontal size={18}/></IconButton>
-        <button
+        {!privateWindow && <button
           ref={assistantTrigger}
           className={`assistant-toggle ${assistantOpen ? "active" : ""}`}
           aria-expanded={assistantOpen}
@@ -492,9 +530,13 @@ export default function App() {
         >
           <Sparkles size={17} />
           <span>{t("assistant")}</span>
-        </button>
+        </button>}
       </div>
       {toolsOpen && !immersive && <div className="tools-strip" role="toolbar" aria-label={ar ? "أدوات إضافية" : "More tools"}>
+        <button type="button" className="tool-button" disabled={!m.isNative || m.busy} onClick={() => void m.run("private_window_open")}
+          aria-label={ar ? "نافذة خفية جديدة" : "New private window"} title="Ctrl+Shift+N"><Moon size={16}/><span>{ar ? "نافذة خفية جديدة" : "New private window"}</span></button>
+        <button type="button" className="tool-button" disabled={emptyBrowser} onClick={() => nav("reload-hard")}
+          title={ar ? "إعادة تنزيل ملفات الصفحة (Ctrl+Shift+R)" : "Fetch fresh page files (Ctrl+Shift+R)"}><RefreshCw size={16}/><span>{ar ? "تحديث كامل" : "Hard reload"}</span></button>
         <button type="button" className="tool-button" disabled={emptyBrowser} onClick={() => { if (activeTab) { m.setSection("browser"); void m.run("tab_find", {id:activeTab.id}); } }}
           title={ar ? "بحث داخل الصفحة (Ctrl+F)" : "Find in page (Ctrl+F)"}><Search size={16}/><span>{ar ? "بحث في الصفحة" : "Find in page"}</span></button>
         <div className="zoom-controls" dir="ltr" role="group" aria-label={ar ? "تكبير الصفحة" : "Page zoom"}>
@@ -538,6 +580,21 @@ export default function App() {
             >
               {(emptyBrowser || !m.isNative) && (
                 <div className="start-page">
+                  {privateWindow ? <>
+                    <div className="private-start-mark"><Moon size={36}/></div>
+                    <h1>{ar ? "أنت تتصفح في الوضع الخفي" : "You’re browsing privately"}</h1>
+                    <p className="hero-description">{ar
+                      ? "جلسة مستقلة عن نوافذك العادية. لا يُحفظ سجل التصفح، وتنتهي ملفات الارتباط وبيانات المواقع عند إغلاق هذه النافذة."
+                      : "A separate session from your regular windows. Browsing history is not saved, and cookies and site data are discarded when you close this window."}</p>
+                    <form className="home-search" onSubmit={event => { event.preventDefault(); void m.navigate(homeAddress); }}>
+                      <Search size={20}/>
+                      <input value={homeAddress} onChange={event => setHomeAddress(event.target.value)} placeholder={t("searchPlaceholder")} aria-label={t("searchPlaceholder")} dir="auto"/>
+                      <button disabled={m.busy} title={t("go")} aria-label={t("go")}><ArrowLeft size={18} className="rtl-icon"/></button>
+                    </form>
+                    <p className="private-explanation">{ar
+                      ? "الملفات التي تنزّلها تبقى على الجهاز. الوضع الخفي لا يخفي نشاطك عن المواقع أو جهة العمل أو مزوّد الإنترنت."
+                      : "Files you download stay on your device. Private browsing does not hide your activity from websites, your employer or your internet provider."}</p>
+                  </> : <>
                   <div className="eyebrow">
                     <span />
                     {t("tagline")}
@@ -608,6 +665,7 @@ export default function App() {
                     <LockKeyhole size={13} />
                     {t("browserNotice")}
                   </div>
+                  </>}
                 </div>
               )}
             </div>
@@ -646,13 +704,13 @@ export default function App() {
                   <h1>{t("downloads")}</h1>
                 </div>
               </div>
-              <VideoDownloads m={m} initialUrl="" />
+              {privateWindow ? <><p className="field-hint">{ar ? "تُمسح هذه القائمة عند إغلاق النافذة. الملفات المنزّلة تبقى على جهازك." : "This list is cleared when the window closes. Downloaded files stay on your device."}</p><DownloadsList m={m}/></> : <VideoDownloads m={m} initialUrl="" />}
             </div>
           )}
           {m.section === "settings" && <SettingsPanel model={m} theme={theme} />}
           {m.section === "about" && <AboutPanel model={m} />}
         </main>
-        <AssistantPanel model={assistantModel} tabs={snapshot.tabs} activeId={snapshot.activeTabId} open={assistantOpen && !immersive} onClose={closeAssistant} onOpenSettings={openAssistantSettings} onOpenLink={openAssistantLink} />
+        {!privateWindow && <AssistantPanel model={assistantModel} tabs={snapshot.tabs} activeId={snapshot.activeTabId} open={assistantOpen && !immersive} onClose={closeAssistant} onOpenSettings={openAssistantSettings} onOpenLink={openAssistantLink} />}
       </div>
       {m.toast && (
         <div
@@ -666,12 +724,12 @@ export default function App() {
           </IconButton>
         </div>
       )}
-      {videoOffer && <VideoOffer offer={videoOffer} ar={m.locale === "ar"} busy={m.busy} close={()=>setVideoOffer(null)} download={async quality => {
+      {!privateWindow && videoOffer && <VideoOffer offer={videoOffer} ar={m.locale === "ar"} busy={m.busy} close={()=>setVideoOffer(null)} download={async quality => {
         const ok = await m.run(quality === "direct" ? "video_direct" : "video_start", quality === "direct" ? {url:videoOffer.url} : {url:videoOffer.url,quality,folder:null},
           m.locale === "ar" ? "بدأ تحميل الفيديو. تابعه من زر التحميل في الشريط أو من «التنزيلات»." : "Video download started. Follow it from the toolbar download button or in Downloads.");
         if(ok) setVideoOffer(null);
       }}/>}
-      <PasswordPrompts ar={m.locale === "ar"} native={m.isNative} activeTab={snapshot.activeTabId} fillTab={passwordFillTab} closeFill={closePasswordFill} onOpenChange={setPasswordModal} onOfferChange={setPasswordNotice} notify={m.notify}/>
+      {!privateWindow && <PasswordPrompts ar={m.locale === "ar"} native={m.isNative} activeTab={snapshot.activeTabId} fillTab={passwordFillTab} closeFill={closePasswordFill} onOpenChange={setPasswordModal} onOfferChange={setPasswordNotice} notify={m.notify}/>}
       {shortcutsOpen && (
         <div className="modal-backdrop">
           <section ref={modalRef} className="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
@@ -681,11 +739,13 @@ export default function App() {
               ["Ctrl+L / Alt+D / F6", "تحديد شريط العنوان وإظهاره أثناء ملء الشاشة", "Focus address / reveal controls in full screen"],
               ["Ctrl+Enter", "إكمال الاسم بـ www. و.com", "Complete a name with www. and .com"],
               ["Ctrl+T", "تبويب جديد", "New tab"],
+              ["Ctrl+Shift+N", "نافذة خفية جديدة", "New private window"],
               ["Ctrl+W", "إغلاق التبويب", "Close tab"],
               ["Ctrl+Shift+T", "إعادة فتح آخر تبويب مغلق", "Reopen last closed tab"],
               ["Ctrl+Tab / Ctrl+Shift+Tab", "التبويب التالي / السابق", "Next / previous tab"],
               ["Ctrl+1 … Ctrl+8 / Ctrl+9", "اختيار تبويب / آخر تبويب", "Select tab / last tab"],
               ["Ctrl+R / F5", "إعادة تحميل الصفحة", "Reload page"],
+              ["Ctrl+Shift+R / Ctrl+F5", "تحديث كامل للصفحة", "Hard reload page"],
               ["F11", "عرض الصفحة بملء الشاشة / العودة", "Full-screen page / return to window"],
               ["Escape", "إخفاء الأدوات الظاهرة أثناء ملء الشاشة", "Hide revealed controls in full screen"],
               ["Alt+← / Alt+→", "رجوع / تقدم", "Back / forward"],

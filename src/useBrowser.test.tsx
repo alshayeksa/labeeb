@@ -44,3 +44,47 @@ it("refreshes state when switching sections without requesting automation frames
   await act(async () => {});
   expect(mocks.command).toHaveBeenLastCalledWith("app_snapshot",{libraryRevision:1});
 });
+
+it("keeps stop and reload available while a normal command is waiting for a snapshot", async () => {
+  const {result} = renderHook(useBrowser);
+  await act(async () => {await vi.advanceTimersByTimeAsync(100);});
+  let release!: (value: typeof emptySnapshot) => void;
+  const blocked = new Promise<typeof emptySnapshot>(resolve => { release = resolve; });
+  mocks.command.mockImplementation(name => name === "app_snapshot" ? blocked : Promise.resolve());
+  let pending!: Promise<boolean>;
+  await act(async () => {pending = result.current.run("bookmark_add", {url:"https://example.org"});});
+  expect(result.current.busy).toBe(true);
+  await act(async () => {
+    expect(await result.current.run("tab_action", {id:"tab-test",action:"stop"})).toBe(true);
+    expect(await result.current.run("tab_action", {id:"tab-test",action:"reload"})).toBe(true);
+  });
+  expect(mocks.command).toHaveBeenCalledWith("tab_action", {id:"tab-test",action:"stop"});
+  await act(async () => {release(structuredClone(emptySnapshot)); await pending;});
+  expect(result.current.busy).toBe(false);
+});
+
+it("recovers polling after an unresponsive snapshot and ignores its late result", async () => {
+  let release!: (value: typeof emptySnapshot) => void;
+  mocks.command.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
+  const {result} = renderHook(useBrowser);
+  await act(async () => {await vi.advanceTimersByTimeAsync(5001);});
+  expect(result.current.connectionError).toBe(true);
+  const recovered = {...structuredClone(emptySnapshot),settings:{...emptySnapshot.settings,locale:"en" as const}};
+  mocks.command.mockResolvedValue(recovered);
+  await act(async () => {await vi.advanceTimersByTimeAsync(10_000);});
+  expect(result.current.connectionError).toBe(false);
+  expect(result.current.locale).toBe("en");
+  await act(async () => {release(structuredClone(emptySnapshot));});
+  expect(result.current.locale).toBe("en");
+});
+
+it("refreshes during a continuous stream of state events", async () => {
+  renderHook(useBrowser);
+  await act(async () => {await vi.advanceTimersByTimeAsync(100);});
+  mocks.command.mockClear();
+  await act(async () => {
+    for (let i=0;i<20;i++) { mocks.event(); await vi.advanceTimersByTimeAsync(25); }
+  });
+  expect(mocks.command.mock.calls.length).toBeGreaterThanOrEqual(4);
+  expect(mocks.command.mock.calls.length).toBeLessThanOrEqual(6);
+});

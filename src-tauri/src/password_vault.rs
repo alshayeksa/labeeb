@@ -344,7 +344,7 @@ async fn available() -> bool {
 #[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn vault_status(w: tauri::Webview) -> Result<bool> {
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     #[cfg(windows)]
     {
         Ok(available().await)
@@ -358,7 +358,7 @@ pub async fn vault_status(w: tauri::Webview) -> Result<bool> {
 #[tauri::command]
 pub async fn vault_unlock(w: tauri::Webview, app: tauri::AppHandle, ar: bool) -> Result<()> {
     use tauri::Manager;
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     #[cfg(windows)] {
         let vault = app.state::<VaultLocation>().open()?;
         if vault.session_proof().is_ok() { return Ok(()); }
@@ -374,7 +374,7 @@ pub async fn vault_unlock(w: tauri::Webview, app: tauri::AppHandle, ar: bool) ->
 #[tauri::command]
 pub async fn vault_list(w: tauri::Webview, app: tauri::AppHandle) -> Result<Vec<VaultEntry>> {
     use tauri::Manager;
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     app.state::<VaultLocation>().open()?.session_proof()?;
     tauri::async_runtime::spawn_blocking(move || app.state::<VaultLocation>().open()?.list())
         .await
@@ -391,7 +391,7 @@ pub async fn vault_add(
 ) -> Result<()> {
     use tauri::Manager;
     let password = Zeroizing::new(password);
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     #[cfg(windows)]
     {
         app.state::<VaultLocation>().open()?.session_proof()?;
@@ -418,7 +418,7 @@ pub async fn vault_reveal(
     ar: bool,
 ) -> Result<String> {
     use tauri::Manager;
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     #[cfg(windows)]
     {
         let vault = app.state::<VaultLocation>().open()?;
@@ -448,7 +448,7 @@ pub async fn vault_delete(
     ar: bool,
 ) -> Result<()> {
     use tauri::Manager;
-    crate::desktop::trusted(&w)?;
+    crate::desktop::regular_only(&w)?;
     #[cfg(windows)]
     {
         let vault = app.state::<VaultLocation>().open()?;

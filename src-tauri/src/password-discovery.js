@@ -11,7 +11,8 @@
     if (!form || new URL(form.action || location.href, location.href).origin !== location.origin) return;
     if (previous === password && previousUrl === location.href) return;
     previous = password; previousUrl = location.href;
-    window.chrome.webview.postMessage(JSON.stringify({ kind: 'labeeb-password-form' }));
+    // The empty command fields keep Tauri's own handler quiet: see password-page.js.
+    window.chrome.webview.postMessage(JSON.stringify({ cmd: '', callback: 0, error: 0, payload: null, __TAURI_INVOKE_KEY__: '', kind: 'labeeb-password-form' }));
   };
   const schedule = () => { if (timer === null) timer = setTimeout(scan, 200); };
   const start = () => {

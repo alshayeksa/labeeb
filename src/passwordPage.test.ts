@@ -11,7 +11,10 @@ function harness(loc = location, frame = false, tracing = false) {
   const postMessage = vi.fn();
   const transport = vi.fn((payload: string) => {
     expect(typeof payload).toBe("string");
-    postMessage(JSON.parse(payload));
+    // Every packet carries the empty command fields that keep Tauri's own handler quiet.
+    const { cmd, callback, error, payload: body, __TAURI_INVOKE_KEY__: key, ...packet } = JSON.parse(payload);
+    expect([cmd, callback, error, body, key]).toEqual(["", 0, 0, null, ""]);
+    postMessage(packet);
   });
   let config!: (e: { data: unknown }) => void;
   const bridge = { postMessage: transport, addEventListener: (_: string, listener: typeof config) => { config = listener; } };

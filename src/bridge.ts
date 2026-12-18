@@ -5,6 +5,8 @@ export interface Tab {
   title: string;
   url: string;
   loading?: boolean;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
   zoom?: number;
   deferred?: boolean;
   /** Site whose icon is ready to be fetched with the `favicon` command. */
@@ -35,6 +37,7 @@ export interface Download {
   connections?: number;
 }
 export interface Snapshot {
+  privateWindow?: boolean;
   fullscreen?: boolean;
   /** Windows: the window fills the screen, so the maximize button shows restore. */
   maximized?: boolean;
@@ -45,7 +48,7 @@ export interface Snapshot {
   history: SavedPage[];
   bookmarks: SavedPage[];
   downloads: Download[];
-  settings: { passwordSave?: boolean; passwordSaveSupported?: boolean; locale: "ar" | "en"; aiConfigured: boolean; aiProvider?: AiProvider; aiConnection?: {provider: AiProvider; model: string; endpoint: string; protocol: "openai" | "anthropic"; workspace: string}; fullscreenImmersive?: boolean; titlebarOverlay?: boolean; windowControls?: boolean;
+  settings: { adBlocking?: boolean; adBlockingSupported?: boolean; passwordSave?: boolean; passwordSaveSupported?: boolean; locale: "ar" | "en"; aiConfigured: boolean; aiProvider?: AiProvider; aiConnection?: {provider: AiProvider; model: string; endpoint: string; protocol: "openai" | "anthropic"; workspace: string}; fullscreenImmersive?: boolean; titlebarOverlay?: boolean; windowControls?: boolean;
     /** Whether this system lets Labeeb be offered as the default browser, and whether it is registered. */
     defaultBrowser?: { supported: boolean; registered: boolean; isDefault: boolean };
     /** The control channel AI agents use to drive the browser through the browsing skill. */

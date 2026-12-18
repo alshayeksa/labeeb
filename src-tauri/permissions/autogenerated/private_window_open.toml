@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-private-window-open"
+description = "Enables the private_window_open command without any pre-configured scope."
+commands.allow = ["private_window_open"]
+
+[[permission]]
+identifier = "deny-private-window-open"
+description = "Denies the private_window_open command without any pre-configured scope."
+commands.deny = ["private_window_open"]

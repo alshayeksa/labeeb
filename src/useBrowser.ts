@@ -12,6 +12,18 @@ export type Section =
   | "downloads"
   | "about"
   | "settings";
+// A stalled snapshot must not freeze polling or hold every toolbar action forever.
+async function readSnapshot(libraryRevision: number | null): Promise<Snapshot> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      command<Snapshot>("app_snapshot", { libraryRevision }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Snapshot timed out")), 5000);
+      }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
 export function useBrowser() {
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot),
     [locale, setLocale] = useState<Locale>("ar"),
@@ -41,9 +53,7 @@ export function useBrowser() {
       const ticket = ++sequence.current;
       pending.current = true;
       try {
-        const result = await command<Snapshot>("app_snapshot", {
-          libraryRevision: libraryRevision.current,
-        });
+        const result = await readSnapshot(libraryRevision.current);
         if (mounted.current && ticket === sequence.current) {
           libraryRevision.current = result.libraryRevision ?? null;
           const merged = reconcileSnapshot(snapshotRef.current, result);
@@ -77,9 +87,10 @@ export function useBrowser() {
       timer = setTimeout(() => { void refresh().finally(schedule); }, active ? 1200 : 10000);
     };
     const changed = () => {
-      clearTimeout(debounce);
       if (document.visibilityState === "hidden") { clearTimeout(timer); void refresh(); return; }
-      debounce = setTimeout(() => { void refresh().finally(schedule); }, 80);
+      // Throttle instead of postponing indefinitely on pages with continuous events.
+      if (debounce !== undefined) return;
+      debounce = setTimeout(() => { debounce = undefined; void refresh().finally(schedule); }, 80);
     };
     reschedule.current = schedule;
     if (isNative) {
@@ -114,6 +125,17 @@ export function useBrowser() {
       if (!isNative) {
         notify(t("nativeRequired"), true);
         return false;
+      }
+      // Navigation must remain available even while another operation or snapshot waits.
+      if (name === "tab_action") {
+        try {
+          await command(name, args);
+          void refresh(true).finally(() => reschedule.current());
+          return true;
+        } catch (error) {
+          notify(String(error), true);
+          return false;
+        }
       }
       if (busyRef.current) return false;
       busyRef.current = true;

@@ -2,9 +2,11 @@
 (() => {
   if (window.top !== window || location.protocol !== 'https:' || !window.chrome?.webview) return;
   const bridge = window.chrome.webview;
-  // Wry's earlier WebMessageReceived handler expects strings. An object can
-  // fail there before our native handler receives it.
-  const send = packet => bridge.postMessage(JSON.stringify(packet));
+  // Wry's earlier WebMessageReceived handler expects strings. An object fails there
+  // and never reaches our native handler. Tauri then reads every string as one of its
+  // own commands and writes an error to this page's console when it cannot. The empty
+  // command fields make it read the packet and drop it quietly: the key never matches.
+  const send = packet => bridge.postMessage(JSON.stringify({ cmd: '', callback: 0, error: 0, payload: null, __TAURI_INVOKE_KEY__: '', ...packet }));
   const traceEnabled = false;
   if (traceEnabled) window.__labeebPasswordTraceReady = true;
   let traces = 0;

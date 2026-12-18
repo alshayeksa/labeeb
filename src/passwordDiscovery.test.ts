@@ -21,7 +21,7 @@ function start(loc = location, frame = false) {
 it("announces a login form without accessing or transmitting field values", () => {
   vi.spyOn(HTMLInputElement.prototype, "value", "get").mockImplementation(() => { throw new Error("must not read credentials"); });
   const h = start();
-  expect(h.post).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ kind: "labeeb-password-form" }));
+  expect(h.post).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ cmd: "", callback: 0, error: 0, payload: null, __TAURI_INVOKE_KEY__: "", kind: "labeeb-password-form" }));
   h.mutate(); expect(h.post).toHaveBeenCalledTimes(1);
 });
 it("detects a login form inserted after client-side navigation", () => {

@@ -16,6 +16,10 @@
   --accent: #5cdbc1;
 }
 .ai-provider-picker { border: 0; padding: 0; margin: 18px 0; min-width: 0; }
+.private-window .titlebar { background: #262039; color: #f1eaff; border-bottom: 1px solid #514065; }
+.private-badge { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; margin-inline: 10px; padding: 6px 12px; border-radius: 20px; background: #49365e; color: #f1eaff; font-weight: 700; font-size: 13px; white-space: nowrap; }
+.private-start-mark { display: grid; place-items: center; width: 80px; height: 80px; margin: 0 auto 24px; border-radius: 24px; color: #bc9deb; background: #49365e33; border: 1px solid #80629966; }
+.private-explanation { max-width: 620px; margin: 26px auto 0; color: var(--muted); line-height: 1.9; font-size: 14px; }
 .ai-provider-picker legend { margin-bottom: 10px; }
 .ai-provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .ai-provider-card { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; transition: border-color .15s, background .15s; min-width: 0; }
@@ -1833,3 +1837,8 @@ dialog.modal::backdrop { background:#0009; }
 #settings-agent, #settings-import { scroll-margin-top: 18px; }
 #settings-agent:focus, #settings-import:focus { outline: none; }
 #settings-agent:focus-visible, #settings-import:focus-visible { outline: 2px solid var(--light-text-accent, #6cbfae); outline-offset: 3px; }
+
+/* Keep browser navigation in the familiar physical order in both locales. */
+.toolbar { direction: ltr; }
+.navigation-buttons { direction: ltr; }
+.address-bar { border-radius: 999px; }

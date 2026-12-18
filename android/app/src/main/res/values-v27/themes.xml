@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Labeeb" parent="BaseLabeeb">
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+    </style>
+</resources>

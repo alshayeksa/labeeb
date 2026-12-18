@@ -12,8 +12,8 @@ android {
         applicationId = "ai.alshaye.labeeb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
     // The upload key for Google Play lives outside the repository: android/keystore.properties names the
     // keystore and its passwords. Without that file the release build is left unsigned.

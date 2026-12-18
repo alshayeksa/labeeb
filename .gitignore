@@ -35,6 +35,8 @@ viora-tauri/tools/out/
 # Website installers: copied from signed CI artifacts, deployed to Cloudflare, not committed
 *.dmg
 labeeb-wbsite/downloads/
+# The upload archive is dist zipped, installers included: made locally (see labeeb-wbsite/README.md)
+labeeb-wbsite/labeeb-cloudflare.zip
 ios/fastlane/screenshots/
 
 # Promo films: renders and their versions are rebuilt from promo/labeeb (see promo/labeeb/DIRECTION.md), not committed

@@ -20,7 +20,7 @@
 node build.mjs
 ```
 
-المخرجات في `dist`. لا ترفع ملفات المصدر أو مجلد `qa` بدلًا منها. أعد إنشاء ملف ZIP بعد أي تعديل:
+المخرجات في `dist`. لا ترفع ملفات المصدر أو مجلد `qa` بدلًا منها. ملف ZIP لا يُحفظ في المستودع لأنه يضم ملفات التثبيت؛ أنشئه محليًا بعد أي تعديل:
 
 ```powershell
 Compress-Archive -Path .\dist\* -DestinationPath .\labeeb-cloudflare.zip -Force
